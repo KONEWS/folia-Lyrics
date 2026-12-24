@@ -88,17 +88,22 @@ try {
       await search().waitFor();
     }
   };
+  // Software-rendered previews can stall the compositor both when entering a query and when clicking a result.
+  const searchInput = async (key, action, perform) => {
+    const start = performance.now();
+    await perform({ timeout: 30_000 });
+    const elapsed = Math.round(performance.now() - start);
+    if (elapsed > assertionTimeout) console.warn(`[SettingsSearch] ${action} for ${key} took ${elapsed} ms`);
+  };
   const choose = async key => {
     const entry = entries.get(key); assert(entry, `indexed destination ${key}`);
-    await open(); await search().fill(entry.label);
+    await open();
+    await searchInput(key, 'Fill', options => search().fill(entry.label, options));
     const option = results().locator(`[data-search-key="${key}"]`);
     await option.waitFor();
     assert(await option.isEnabled(), `${key}: visible search option is enabled`);
-    // Playwright waits for compositor frames before sending a real click. Software WebGL can stall those frames while the previous style is previewing.
-    const start = performance.now();
-    await option.click({ timeout: 30_000 });
-    const elapsed = Math.round(performance.now() - start);
-    if (elapsed > assertionTimeout) console.warn(`[SettingsSearch] Click on ${key} took ${elapsed} ms`);
+    // Playwright waits for compositor frames before sending a real click.
+    await searchInput(key, 'Click', options => option.click(options));
     return entry;
   };
   // Verify the actual focused target against its owning scroll viewport, not merely a rendered label.
