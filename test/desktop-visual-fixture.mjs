@@ -69,15 +69,32 @@ export async function waitVisual(page, expected) {
 
 // Use genuine pointer input and keep the pointer held while the settings draft changes.
 export async function dragVisualRange(page, range, fraction, whileHeld) {
-  await range.evaluate(input => input.scrollIntoView({ behavior: 'instant', block: 'center' }));
-  await range.hover();
-  const bounds = await range.boundingBox(); assert(bounds && bounds.width > 20);
-  const start = await range.evaluate(input => (input.valueAsNumber - Number(input.min)) / (Number(input.max) - Number(input.min)));
-  const x = bounds.x + 8 + (bounds.width - 16) * start, y = bounds.y + bounds.height / 2;
-  assert(await range.evaluate((input, { x, y }) => document.elementFromPoint(x, y) === input, { x, y }), 'the visible slider owns the pointer');
-  await page.mouse.move(x, y); await page.mouse.down();
+  // A just-enabled row may still be clipped by its unfolding group, even when the input has a full-size box.
+  const thumb = await range.evaluate(async input => {
+    for (let parent = input.parentElement; parent; parent = parent.parentElement) {
+      if (!parent.matches('.st-unfold')) continue;
+      await Promise.allSettled(parent.getAnimations()
+        .filter(animation => Number.isFinite(animation.effect?.getComputedTiming().endTime))
+        .map(animation => animation.finished));
+    }
+    input.scrollIntoView({ behavior: 'instant', block: 'center' });
+    const rect = input.getBoundingClientRect();
+    const start = (input.valueAsNumber - Number(input.min)) / (Number(input.max) - Number(input.min));
+    return { x: 8 + (rect.width - 16) * start, y: rect.height / 2 };
+  });
+  // Let Playwright hit-test the actual thumb. Read the final drag coordinates together after scrolling settles.
+  await range.hover({ position: thumb });
+  const drag = await range.evaluate((input, { thumb, fraction }) => {
+    const rect = input.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.left + thumb.x, rect.top + thumb.y);
+    return { x: rect.left + 8 + (rect.width - 16) * fraction, y: rect.top + rect.height / 2,
+      width: rect.width, ownsPointer: hit === input && input.matches(':hover') };
+  }, { thumb, fraction });
+  assert(drag.width > 20);
+  assert(drag.ownsPointer, 'the visible slider owns the pointer');
+  await page.mouse.down();
   try {
-    await page.mouse.move(bounds.x + 8 + (bounds.width - 16) * fraction, y, { steps: 8 });
+    await page.mouse.move(drag.x, drag.y, { steps: 8 });
     await visualFrame(page);
     const value = Number(await range.inputValue());
     if (whileHeld) await whileHeld(value);
