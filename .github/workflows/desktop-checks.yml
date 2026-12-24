@@ -19,7 +19,8 @@ jobs:
   web:
     name: Desktop UI checks
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # Allow the focused checks (~15 min), two software-rendered sweeps (~40 min each) and diagnostics.
+    timeout-minutes: 100
 
     steps:
       - name: Check out Git repository

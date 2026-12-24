@@ -72,18 +72,26 @@ export async function verifySelectedControls(page, song, output) {
     await visualFrame(page);
     const element = await controls.elementHandle();
     try {
-      await page.waitForFunction(element => element.getAnimations({ subtree: true }).every(animation =>
-        !(animation instanceof CSSTransition) || (!animation.pending && animation.playState !== 'running')), element, { timeout: 5000 });
+      await page.waitForFunction(async element => {
+        const transitions = () => element.getAnimations({ subtree: true }).filter(animation =>
+          animation instanceof CSSTransition && (animation.pending || animation.playState === 'running'));
+        // A new selection or hover can cancel a transition and start its replacement.
+        for (let active = transitions(); active.length; active = transitions()) {
+          await Promise.allSettled(active.map(animation => animation.finished));
+        }
+        if (!element.isConnected) throw new Error('Control detached while its skin was changing');
+        return true;
+      }, element, { timeout: 30000 });
     } finally { await element.dispose(); }
   };
   // Keep the selected treatment stable while moving the actual pointer between the selected and unselected options.
   const hoverSkin = async (controls, context) => {
-    await controls.scrollIntoViewIfNeeded(); await page.mouse.move(40, 120); await settleSkin(controls);
+    await controls.scrollIntoViewIfNeeded(); await page.mouse.move(40, 120);
     const idle = await skin(controls, `${context}-idle`), selected = controls.locator('button[aria-pressed="true"]');
-    await selected.hover(); await settleSkin(controls); const hovered = await skin(controls, `${context}-selected-hover`);
+    await selected.hover(); const hovered = await skin(controls, `${context}-selected-hover`);
     assert.equal(hovered.background, idle.background, `${context}: selected hover must not revert to the ordinary hover fill`);
     assert.equal(hovered.border, idle.border); assert.equal(hovered.weight, idle.weight); assert.equal(hovered.shadow, idle.shadow);
-    await controls.locator('button[aria-pressed="false"]:not(:disabled)').first().hover(); await settleSkin(controls);
+    await controls.locator('button[aria-pressed="false"]:not(:disabled)').first().hover();
     const otherHover = await skin(controls, `${context}-other-hover`); assert.equal(otherHover.background, idle.background);
     await selected.hover(); await controls.screenshot({ path: `${output}/selected-controls-${context}.png` });
   };
