@@ -22,7 +22,8 @@ try {
   const origin = new URL(url).origin;
   browser = await chromium.launch({ executablePath: process.env.FOLIA_CHROMIUM_PATH, headless: true, args: ['--no-proxy-server'] });
   page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
-  page.setDefaultTimeout(8000);
+  const assertionTimeout = 8000;
+  page.setDefaultTimeout(assertionTimeout);
   page.on('pageerror', error => errors.push(String(error)));
   await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
   await page.addInitScript(() => {
@@ -91,7 +92,13 @@ try {
     const entry = entries.get(key); assert(entry, `indexed destination ${key}`);
     await open(); await search().fill(entry.label);
     const option = results().locator(`[data-search-key="${key}"]`);
-    await option.waitFor(); await option.click();
+    await option.waitFor();
+    assert(await option.isEnabled(), `${key}: visible search option is enabled`);
+    // Playwright waits for compositor frames before sending a real click. Software WebGL can stall those frames while the previous style is previewing.
+    const start = performance.now();
+    await option.click({ timeout: 30_000 });
+    const elapsed = Math.round(performance.now() - start);
+    if (elapsed > assertionTimeout) console.warn(`[SettingsSearch] Click on ${key} took ${elapsed} ms`);
     return entry;
   };
   // Verify the actual focused target against its owning scroll viewport, not merely a rendered label.

@@ -61,7 +61,7 @@ export function useDesktopSettingsSearchNavigation(panel: RefObject<HTMLElement 
     let highlighted: HTMLElement | undefined;
     let frame = 0;
     const expanded = new WeakSet<HTMLElement>();
-    const reveal = () => {
+    const reveal = (finalCheck = false) => {
       const content = contentSelector ? root.querySelector<HTMLElement>(contentSelector) : root;
       if (!content) return false;
       const area = contextRoot(content, entry.context);
@@ -81,12 +81,12 @@ export function useDesktopSettingsSearchNavigation(panel: RefObject<HTMLElement 
       // Only an explicit option fieldset is a foldable settings group; comboboxes and note buttons are not prerequisites.
       const disclosure = !label && disclosureArea?.matches('fieldset')
         ? disclosureArea.querySelector<HTMLElement>('button[aria-expanded=false]:not([role=combobox])') : undefined;
-      if (disclosure && !expanded.has(disclosure)) { expanded.add(disclosure); disclosure.click(); return false; }
+      if (!finalCheck && disclosure && !expanded.has(disclosure)) { expanded.add(disclosure); disclosure.click(); return false; }
       const found = label ?? prerequisite;
       if (!found) return false;
       const control = target && found === target ? firstControl(target) ?? target : controlFor(found, content);
       // A newly opened group can already contain its control while its height is still changing.
-      for (let ancestor = control.parentElement; ancestor && ancestor !== root; ancestor = ancestor.parentElement) {
+      for (let ancestor = control.parentElement; !finalCheck && ancestor && ancestor !== root; ancestor = ancestor.parentElement) {
         if (ancestor.matches('.st-unfold') && ancestor.getAnimations().some(animation => animation.playState === 'running')) {
           schedule();
           return false;
@@ -110,7 +110,9 @@ export function useDesktopSettingsSearchNavigation(panel: RefObject<HTMLElement 
       observer.disconnect();
       cancelAnimationFrame(frame);
       frame = 0;
-      if (highlighted) return;
+      // A slow preview can delay the pending frame past the deadline. Check the mounted controls
+      // once more without starting a disclosure or scheduling another frame after cleanup.
+      if (highlighted || reveal(true)) return;
       const content = contentSelector ? root.querySelector<HTMLElement>(contentSelector) ?? root : root;
       const group = entry.context ? contextRoot(content, entry.context) : content.querySelector<HTMLElement>('.desktop-visual-original-panel') ?? content;
       const control = firstControl(group) ?? group;
