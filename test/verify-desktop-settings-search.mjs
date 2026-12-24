@@ -102,8 +102,8 @@ try {
     const option = results().locator(`[data-search-key="${key}"]`);
     await option.waitFor();
     assert(await option.isEnabled(), `${key}: visible search option is enabled`);
-    // Playwright waits for compositor frames before sending a real click.
-    await searchStep(key, 'Click', options => option.click(options));
+    // The button changes React state in place. Verify the closed list, mounted panel and focused control below.
+    await searchStep(key, 'Click', options => option.click({ ...options, noWaitAfter: true }));
     return entry;
   };
   // Verify the actual focused target against its owning scroll viewport, not merely a rendered label.
@@ -135,6 +135,7 @@ try {
         bounds: active.getBoundingClientRect().toJSON(), viewport: content?.getBoundingClientRect().toJSON(),
         contentScrollTop: content?.scrollTop, pageX: scrollX, pageY: scrollY, hint: document.querySelector('.desktop-settings-search-hint')?.textContent ?? '' };
     });
+    assert.equal(await results().count(), 0, `${key}: choosing a result closes the list`);
     assert.equal(sample.section, entry.section, `${key}: destination section`);
     if (entry.section !== 'main') {
       assert.equal(await page.locator('[data-desktop-visual-settings]').count(), 0, 'no duplicate desktop options overlay');
@@ -225,6 +226,13 @@ try {
     ['metaphor', 'metaphorCutPace', '切换快慢'], ['tune', 'tuneKeywordColors', '关键字着色'], ['still'],
   ];
   assert.deepEqual(modes.map(([mode]) => mode).sort(), builtins.styles.sort());
+  // Hold the studio preview during the style sweep so outgoing WebGL scenes do not stall the next pointer input.
+  const pausePreview = page.getByRole('button', { name: '暂停预览', exact: true });
+  const resumePreview = page.getByRole('button', { name: '继续预览', exact: true });
+  if (await pausePreview.isVisible()) {
+    await pausePreview.click();
+    await resumePreview.waitFor();
+  }
   for (const [mode, parameter, aria] of modes) await attempt(`mode-${mode}`, async () => {
     const key = parameter ? `visualizer.${mode}.options.${parameter}` : `visualizer.${mode}`;
     const sample = await landing(key, parameter ? { mode, aria } : {});
@@ -233,6 +241,10 @@ try {
     assert.equal((await readVisual(page)).mode, 'classic', 'search inspects a style without changing the playing style');
     if (mode !== 'classic') assert((await page.locator('.desktop-search-editing').textContent()).includes(entries.get(`visualizer.${mode}`).label));
   });
+  if (await resumePreview.isVisible()) {
+    await resumePreview.click();
+    await pausePreview.waitFor();
+  }
   for (const [mode, sections] of [
     ['sonnet', ['sonnetQualitySection', 'sonnetMotionSection', 'sonnetPostProcessSection', 'sonnetDisplaySection']],
     ['tempera', ['temperaImageSection', 'temperaQualitySection', 'temperaMotionSection', 'temperaPostProcessSection', 'temperaLyricSection', 'temperaDisplaySection']],
