@@ -45,6 +45,7 @@ import { buildDesktopSettingsSearchIndex } from './desktopSettingsSearchIndex';
 const DesktopStage = lazy(() => import('./DesktopStage'));
 export default function DesktopLyrics() {
   const state = useDesktopState();
+  const { settingsRequest } = state;
   const { visual: DesktopVisualSettings, segmentation: DesktopSegmentationSettings, open: openSettingsModule, cancel: cancelSettingsOpening } = useDesktopSettingsModules();
   const glassSurface = useGlassHighlights();
   useDesktopSettingsTransparency(glassSurface);
@@ -98,7 +99,10 @@ export default function DesktopLyrics() {
   useEffect(() => { if (state.clickThrough) { cancelSettingsOpening(); setImmersive(true); setPanel(false); setVisualSection(null); setSegmentationOpen(false); } }, [state.clickThrough, cancelSettingsOpening]);
   useEffect(() => { cancelSettingsOpening('segmentation'); setSegmentationOpen(false); }, [songIdentity, state.preferences.source, cancelSettingsOpening]);
   useEffect(() => { if (!canSegment) { cancelSettingsOpening('segmentation'); setSegmentationOpen(false); } }, [canSegment, cancelSettingsOpening]);
-  const restoreControls = useCallback(() => { cancelSettingsOpening(); setPanel(false); setVisualSection(null); setSegmentationOpen(false); setImmersive(false); }, [cancelSettingsOpening]);
+  const restoreControls = useCallback(() => {
+    settingsRequest.current = null;
+    cancelSettingsOpening(); setPanel(false); setVisualSection(null); setSegmentationOpen(false); setImmersive(false);
+  }, [cancelSettingsOpening, settingsRequest]);
   useDesktopHotkeys(state.fullscreen, restoreControls);
   const mediaControls = useMediaControls(state.session, Boolean(state.connectionError));
   useDesktopPlaybackInput({ root: glassSurface, active: Boolean(state.session.key || state.lyrics.lines.length), panel: anyPanel,
@@ -136,10 +140,13 @@ export default function DesktopLyrics() {
   };
   useEffect(() => {
     // Host navigation runs after the restore effect, so it cannot cancel its own deferred module opening.
-    if (state.settingsRequest) navigateSettings(state.settingsRequest.target);
+    const request = settingsRequest.current;
+    if (request?.sequence !== state.restore) return;
+    settingsRequest.current = null;
+    navigateSettings(request.target);
     // Each host message owns a fresh request; ordinary renders must preserve drafts and scroll position.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.settingsRequest]);
+  }, [settingsRequest, state.restore]);
   // Return to the current-song settings entry when the editor was opened from that panel.
   const showSegmentation = () => {
     if (!canSegment) return;

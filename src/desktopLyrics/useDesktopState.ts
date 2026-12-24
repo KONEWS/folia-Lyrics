@@ -26,7 +26,8 @@ export function useDesktopState() {
   const connectionFailed = useRef(false);
   const [lyricNotice, setLyricNotice] = useState<DesktopNoticeData | null>(null);
   const [scan, setScan] = useState({ active: false, text: '' }), [restore, setRestore] = useState(0), [connectionError, setConnectionError] = useState('');
-  const [settingsRequest, setSettingsRequest] = useState<DesktopSettingsRequest>();
+  // A host request can be cancelled by Escape before React processes its restore notification.
+  const restoreSequence = useRef(0), settingsRequest = useRef<DesktopSettingsRequest | null>(null);
   // 每条临时提示从最新一次消息重新计时，旧回调不能清除后来的提示。
   const acceptNotice = useCallback((value: DesktopNoticeData | string, duration = NOTICE_DURATION_MS) => {
     clearTimeout(noticeTimer.current); noticeTimer.current = undefined;
@@ -99,8 +100,13 @@ export function useDesktopState() {
           connectionFailed.current = Boolean(message.data.text);
           break;
         case 'scan': setScan(message.data); break;
-        case 'restore': setRestore(n => n + 1); break;
-        case 'openSettings': setRestore(n => n + 1); setSettingsRequest(previous => ({ sequence: (previous?.sequence ?? 0) + 1, target: message.data.target })); break;
+        case 'restore':
+        case 'openSettings': {
+          const sequence = ++restoreSequence.current;
+          settingsRequest.current = message.type === 'openSettings' ? { sequence, target: message.data.target } : null;
+          setRestore(sequence);
+          break;
+        }
       }
     }); send('ready'); return () => { disposed = true; revision++; noticeRevision.current++; clearTimeout(noticeTimer.current); unsubscribe(); };
   }, [acceptNotice]);

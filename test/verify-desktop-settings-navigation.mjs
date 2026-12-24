@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { installDesktopBridgeMock } from './desktop-bridge-mock.mjs';
+import { visualFrame } from './desktop-visual-fixture.mjs';
 
 // test/verify-desktop-settings-navigation.mjs — real panel navigation with an isolated fake host and no native player.
 const output = resolve(process.env.FOLIA_UI_OUTPUT || 'test-results/desktop-settings-navigation');
@@ -123,22 +124,35 @@ try {
   checks.push('persistent connection and timeline guidance choose distinct settings; generic messages remain dismissible');
   await page.close();
 
-  for (const cancel of [false, true]) {
+  const settingsModule = /\/DesktopVisualSettings(?:\.tsx|-[\w-]+\.js)(?:\?.*)?$/;
+  for (const action of ['open', 'escape-during-load', 'escape-before-render']) {
     const lazyPage = await preparePage();
     let release;
     const held = new Promise(resolve => { release = resolve; });
-    await lazyPage.route('**/src/desktopLyrics/DesktopVisualSettings.tsx*', async route => { await held; await route.continue(); });
+    await lazyPage.route(settingsModule, async route => { await held; await route.fallback(); });
+    const requested = lazyPage.waitForRequest(settingsModule);
     await lazyPage.goto(url, { waitUntil: 'domcontentloaded' }); await lazyPage.locator('.waiting-screen h1').waitFor();
-    await lazyPage.evaluate(() => window.__foliaEmit('openSettings', { target: { id: 'background-settings' } }));
+    const moduleRequest = await requested;
+    // Send Escape in the host message's own task to exercise the gap before React commits the request.
+    const handled = await lazyPage.evaluate(immediate => {
+      window.__foliaEmit('openSettings', { target: { id: 'background-settings' } });
+      if (immediate) return !window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    }, action === 'escape-before-render');
+    if (action === 'escape-before-render') assert.equal(handled, true, 'the hotkey listener handled the early Escape');
     const studio = lazyPage.locator('[data-desktop-visual-studio]');
+    await visualFrame(lazyPage);
     assert.equal(await studio.count(), 0);
-    if (cancel) await lazyPage.keyboard.press('Escape');
-    release(); await lazyPage.waitForLoadState('networkidle');
-    if (cancel) {
+    if (action === 'escape-during-load') await lazyPage.keyboard.press('Escape');
+    release();
+    await lazyPage.evaluate(async url => { await import(url); }, moduleRequest.url());
+    await visualFrame(lazyPage);
+    if (action !== 'open') {
       assert.equal(await lazyPage.locator('.control-panel').count(), 0, 'cancelled lazy destination never reopens');
       assert.equal(await studio.count(), 0, 'cancelled lazy studio never mounts');
-    }
-    else {
+      await lazyPage.evaluate(() => window.__foliaEmit('openSettings', { target: { id: 'visual-settings' } }));
+      await studio.locator('[data-visual-section="visualizer"]').waitFor();
+      checks.push(action + ' cancels only the pending host request and a later request still opens the studio');
+    } else {
       await studio.getByRole('dialog', { name: '歌词样式', exact: true }).waitFor();
       assert.equal(await studio.getByRole('tab', { name: '背景', exact: true }).getAttribute('aria-selected'), 'true');
       await studio.getByRole('radiogroup', { name: '背景类型', exact: true }).waitFor();
