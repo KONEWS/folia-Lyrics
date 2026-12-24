@@ -20,10 +20,27 @@ function Panel({ search, showSlider = true }: { search?: DesktopSettingsSearchRe
     const panel = useRef<HTMLDivElement>(null);
     const hint = useDesktopSettingsSearchNavigation(panel, search, 'visualizer');
     return createElement('div', { ref: panel },
-        createElement('section', { 'data-beat-effect': 'nebbia.snowRide' },
+        createElement('section', { 'data-visualizer-settings': 'nebbia', 'data-beat-effect': 'nebbia.snowRide' },
             createElement('button', { role: 'switch' }, '风雪行车'),
             createElement('input', { type: 'range', 'aria-label': '落雪强度' }),
             showSlider && createElement('input', { type: 'range', 'aria-label': '颠簸强度' })),
+        createElement('output', null, hint));
+}
+
+const styleRequest: DesktopSettingsSearchRequest = {
+    sequence: 2,
+    entry: { key: 'visualizer.metaphor.options.metaphorCutPace', section: 'visualizer', mode: 'metaphor', label: '切换快慢' },
+};
+
+function LazyPanel({ search, pending }: { search?: DesktopSettingsSearchRequest; pending: boolean }) {
+    const panel = useRef<HTMLDivElement>(null);
+    const hint = useDesktopSettingsSearchNavigation(panel, search, 'visualizer', '[data-visual-section="visualizer"]');
+    return createElement('div', { ref: panel },
+        createElement('div', { 'data-visual-section': 'visualizer' },
+            createElement('button', { role: 'switch' }, '每首歌随机歌词动画'),
+            createElement('div', { 'data-visualizer-settings': 'metaphor' },
+                pending ? createElement('span', { hidden: true, 'data-visual-settings-pending': true })
+                    : createElement('input', { type: 'range', 'aria-label': '切换快慢' }))),
         createElement('output', null, hint));
 }
 
@@ -113,6 +130,42 @@ describe('desktop settings search when painting is delayed', () => {
         expect(target()).toBe(host.querySelector('[role="switch"]'));
         expect(hint()).toBe('desktopLyrics.settingsSearch.unavailable');
         expect(frames.size).toBe(0);
+    });
+
+    it('waits for the requested style panel even if its import takes longer than the reveal deadline', async () => {
+        act(() => root.render(createElement(LazyPanel, { search: styleRequest, pending: true })));
+        act(() => { vi.advanceTimersByTime(4000); });
+        expect(target()).toBeNull();
+        expect(frames.size).toBe(0);
+        expect(hint()).toBe('');
+        await act(async () => root.render(createElement(LazyPanel, { search: styleRequest, pending: false })));
+        paint();
+        expect(target()).toBe(host.querySelector('[aria-label="切换快慢"]'));
+        expect(document.activeElement).toBe(target());
+        expect(hint()).toBe('');
+    });
+
+    it('starts the deadline on mount and keeps unknown options inside the requested style', async () => {
+        const search = { ...styleRequest, entry: { ...styleRequest.entry, label: '未知控件' } };
+        act(() => root.render(createElement(LazyPanel, { search, pending: true })));
+        act(() => { vi.advanceTimersByTime(2000); });
+        await act(async () => root.render(createElement(LazyPanel, { search, pending: false })));
+        act(() => { vi.advanceTimersByTime(2499); });
+        expect(target()).toBeNull();
+        act(() => { vi.advanceTimersByTime(1); });
+        expect(target()).toBe(host.querySelector('[aria-label="切换快慢"]'));
+        expect(hint()).toBe('desktopLyrics.settingsSearch.unavailable');
+        expect(frames.size).toBe(0);
+    });
+
+    it('ignores a panel that finishes loading after the search is cancelled', async () => {
+        act(() => root.render(createElement(LazyPanel, { search: styleRequest, pending: true })));
+        act(() => root.render(createElement(LazyPanel, { pending: true })));
+        await act(async () => root.render(createElement(LazyPanel, { pending: false })));
+        act(() => { vi.advanceTimersByTime(4000); });
+        expect(target()).toBeNull();
+        expect(frames.size).toBe(0);
+        expect(hint()).toBe('');
     });
 
     it('never steals focus after navigation is cancelled', () => {

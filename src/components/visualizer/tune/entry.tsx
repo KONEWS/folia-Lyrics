@@ -45,7 +45,7 @@ export default defineVisualizer({
     ],
     render: props => <Tune {...props} {...tuning.read(props.visualizerTunings)} />,
     renderSettingsPanel: props => (
-        <React.Suspense fallback={null}>
+        <React.Suspense fallback={<span hidden data-visual-settings-pending />}>
             <SettingsPanel {...props} />
         </React.Suspense>
     ),

@@ -54,7 +54,7 @@ export default defineVisualizer({
     // Deliberately unkeyed on the seed: the runtime takes a track change in place (pixiRuntimeHost.ts).
     render: props => <VisualizerMetaphor {...props} metaphorTuning={metaphorTuning.read(props.visualizerTunings)} />,
     renderSettingsPanel: props => (
-        <React.Suspense fallback={null}>
+        <React.Suspense fallback={<span hidden data-visual-settings-pending />}>
             <MetaphorSettingsPanel {...props} />
         </React.Suspense>
     ),

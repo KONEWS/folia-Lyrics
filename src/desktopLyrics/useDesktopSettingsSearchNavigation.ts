@@ -58,17 +58,20 @@ export function useDesktopSettingsSearchNavigation(panel: RefObject<HTMLElement 
     const root = panel.current;
     if (!root || !request || renderedSection && renderedSection !== request.entry.section) return;
     const entry = request.entry;
+    const selector = entry.mode ? `[data-visualizer-settings="${entry.mode}"]` : contentSelector;
+    const getContent = () => selector ? root.querySelector<HTMLElement>(selector) : root;
     let highlighted: HTMLElement | undefined;
+    let timeout: number | undefined;
     let frame = 0;
     const expanded = new WeakSet<HTMLElement>();
     const reveal = (finalCheck = false) => {
-      const content = contentSelector ? root.querySelector<HTMLElement>(contentSelector) : root;
+      const content = getContent();
       if (!content) return false;
       const area = contextRoot(content, entry.context);
       const target = entry.key === 'common.ui.sceneSeat' ? content.querySelector<HTMLElement>('[data-scene-seat]')
         : entry.section === 'main' ? content.querySelector<HTMLElement>(`[data-settings-target="${entry.key.slice(5)}"]`)
         : entry.background && entry.key === `background.${entry.background}` ? content.querySelector<HTMLElement>(`[data-background-settings="${entry.background}"]`)
-        : entry.mode && entry.key === `visualizer.${entry.mode}` ? content.querySelector<HTMLElement>(`[data-visualizer-settings="${entry.mode}"]`) : null;
+        : entry.mode && entry.key === `visualizer.${entry.mode}` ? content : null;
       let label = findLabel(area, entry.label) ?? (entry.key === 'main.manual-start' ? findLabel(area, '暂停计时') : undefined) ?? target;
       // A group's heading must not bypass the prerequisite for its hidden controls.
       if (entry.fallback && label?.matches('h3,h4,[data-settings-anchor]') && !target) label = null;
@@ -98,29 +101,45 @@ export function useDesktopSettingsSearchNavigation(panel: RefObject<HTMLElement 
       if (prerequisite) setHint(i18n.t('desktopLyrics.settingsSearch.prerequisite', { lng: 'zh-CN', label: entry.label, control: prerequisiteLabel }));
       return true;
     };
+    const clearPending = () => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      window.clearTimeout(timeout);
+      timeout = undefined;
+    };
+    const stop = () => { observer.disconnect(); clearPending(); };
     // Defer clicks until the effect is committed; StrictMode can replay an effect before a toggle renders.
     const schedule = () => {
       if (frame) return;
-      frame = requestAnimationFrame(() => { frame = 0; if (reveal()) observer.disconnect(); });
+      frame = requestAnimationFrame(() => { frame = 0; if (reveal()) stop(); });
     };
-    const observer = new MutationObserver(schedule);
-    observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-open', 'aria-expanded'] });
-    schedule();
-    const timeout = window.setTimeout(() => {
-      observer.disconnect();
-      cancelAnimationFrame(frame);
-      frame = 0;
+    const onTimeout = () => {
+      stop();
       // A slow preview can delay the pending frame past the deadline. Check the mounted controls
       // once more without starting a disclosure or scheduling another frame after cleanup.
-      if (highlighted || reveal(true)) return;
-      const content = contentSelector ? root.querySelector<HTMLElement>(contentSelector) ?? root : root;
-      const group = entry.context ? contextRoot(content, entry.context) : content.querySelector<HTMLElement>('.desktop-visual-original-panel') ?? content;
-      const control = firstControl(group) ?? group;
-      revealDesktopSettingsControl(root, control);
-      highlighted = control; control.classList.add('desktop-settings-search-target');
+      if (reveal(true)) return;
+      const content = getContent();
+      if (content) {
+        const group = entry.context ? contextRoot(content, entry.context) : content.querySelector<HTMLElement>('.desktop-visual-original-panel') ?? content;
+        const control = firstControl(group) ?? group;
+        revealDesktopSettingsControl(root, control);
+        highlighted = control; control.classList.add('desktop-settings-search-target');
+      }
       setHint(i18n.t('desktopLyrics.settingsSearch.unavailable', { lng: 'zh-CN', label: entry.label }));
-    }, 2500);
-    return () => { observer.disconnect(); cancelAnimationFrame(frame); window.clearTimeout(timeout); highlighted?.classList.remove('desktop-settings-search-target'); };
+    };
+    // Suspense can outlast the reveal deadline. Resume on mount without polling the preview.
+    const refresh = () => {
+      if (entry.mode && getContent()?.querySelector('[data-visual-settings-pending]')) {
+        clearPending();
+        return;
+      }
+      timeout ??= window.setTimeout(onTimeout, 2500);
+      schedule();
+    };
+    const observer = new MutationObserver(refresh);
+    observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-open', 'aria-expanded'] });
+    refresh();
+    return () => { stop(); highlighted?.classList.remove('desktop-settings-search-target'); };
   }, [panel, request, renderedSection, contentSelector]);
   return hint;
 }

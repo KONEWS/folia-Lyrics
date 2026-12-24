@@ -215,12 +215,14 @@ try {
     ['claddagh', 'claddaghRadiusScale'], ['cappella', 'cappellaAvatarSource'], ['tilt', 'tiltSplitProbability'],
     ['diorama', 'dioramaCameraSpeed'], ['pendolo', 'pendoloWheelCenterX'], ['monet', 'monetFontScale'],
     ['sonnet', 'sonnetTextureResolution'], ['tempera', 'temperaTextureResolution'], ['lumiere', 'lumiereLightIntensity'], ['hanabi', 'hanabiSparkAmount'],
-    ['machi', 'machiCameraSection'], ['nebbia', 'nebbiaStrokeWidth'], ['metaphor', 'metaphorCutPace'], ['tune', 'tuneKeywordColors'], ['still'],
+    ['machi', 'machiCameraSection'], ['nebbia', 'nebbiaStrokeWidth', '笔画粗细'],
+    ['metaphor', 'metaphorCutPace', '切换快慢'], ['tune', 'tuneKeywordColors', '关键字着色'], ['still'],
   ];
   assert.deepEqual(modes.map(([mode]) => mode).sort(), builtins.styles.sort());
-  for (const [mode, parameter] of modes) await attempt(`mode-${mode}`, async () => {
+  for (const [mode, parameter, aria] of modes) await attempt(`mode-${mode}`, async () => {
     const key = parameter ? `visualizer.${mode}.options.${parameter}` : `visualizer.${mode}`;
-    await landing(key, parameter ? { mode } : {});
+    const sample = await landing(key, parameter ? { mode, aria } : {});
+    assert.equal(sample.hint, '', `${key}: available style settings do not fall back to another control`);
     assert.equal(await page.locator(`[data-visualizer-settings="${mode}"]`).count(), 1);
     assert.equal((await readVisual(page)).mode, 'classic', 'search inspects a style without changing the playing style');
     if (mode !== 'classic') assert((await page.locator('.desktop-search-editing').textContent()).includes(entries.get(`visualizer.${mode}`).label));
