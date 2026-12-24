@@ -70,7 +70,8 @@ try {
   }
   const {page,context}=await fixture(currentUrl);
   assert.equal(await page.evaluate(()=>localStorage.getItem('visualizer_frame_rate')),'60');
-  await openVisualSettings(page,'common');
+  const globalSettings = await openVisualSettings(page,'global');
+  await desktopSelect(globalSettings, '动画帧率上限').waitFor();
   for(const value of ['60','90','120','off','60']) {
     await selectDesktopOption(page,'动画帧率上限',{value});
     const sample=await budget(page,800),limit=value==='off'?sample.physicalFps:Number(value);
