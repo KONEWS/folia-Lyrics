@@ -5,7 +5,7 @@ import type { DesktopSettingsSearchRequest } from '../types/desktopSettingsSearc
 import { revealDesktopSettingsControl } from './useDesktopSettingsNavigation';
 
 // src/desktopLyrics/useDesktopSettingsSearchNavigation.ts — reveal translated control labels after lazy or conditional panels mount.
-const controls = 'input:not([type=hidden]):not([type=file]),button,select,textarea,[role=combobox],summary';
+const controls = 'input:not([type=hidden]):not([type=file]),button:not([data-settings-note]),select,textarea,[role=combobox],summary';
 const labels = '[aria-label],[title],[placeholder],label,span,strong,div,button,summary,h3,h4,p';
 const available = (element: HTMLElement) => !element.matches('input[type=file],input[type=hidden]')
   && !element.closest('[hidden],.hidden,[aria-hidden=true],[inert],.st-unfold:not([data-open])');

@@ -25,7 +25,7 @@ const model = async (l: Float32Array, r: Float32Array) => {
 };
 
 /** A task reading `source` from segment `from`: answers `finished` with the segments it read, or `stopped` with them. */
-const task = (kind: string, source: StemSource, from = 0) => {
+const task = (kind: string, source: StemSource, from = 0, read?: (segment: number) => Promise<void>) => {
     const segments: number[] = [];
     const stop = vi.fn();
     return {
@@ -38,7 +38,7 @@ const task = (kind: string, source: StemSource, from = 0) => {
                     source,
                     ...startStemReader(TOTAL, from),
                     window: wholeStemWindow(TOTAL),
-                    read: () => { segments.push(reader.next - 1); },
+                    read: () => { segments.push(reader.next - 1); return read?.(reader.next - 1); },
                 };
                 return {
                     readers: [reader],
@@ -94,6 +94,45 @@ describe('track stem run', () => {
         expect(voice.segments).toEqual([0]);
         expect(drums.segments).toEqual([0, 1, 2, 3, 4]);
         expect(runHtdemucsGpu).toHaveBeenCalledTimes(5);
+    });
+
+    it('skips a released reader even when another reader is awaiting the same segment', async () => {
+        setWantedStemTrack('reader');
+        const drums = task('drums', 'drums', 0, async index => {
+            await Promise.resolve();
+            if (index === 1) releaseTrackStems('reader', 'voice');
+        });
+        const voice = task('voice', 'vocals');
+        expect(await Promise.all([runTrackStems('reader', bytes, drums.task), runTrackStems('reader', bytes, voice.task)]))
+            .toEqual(['drums finished', 'voice stopped']);
+        expect(voice.segments).toEqual([0]);
+        expect(voice.stop).toHaveBeenCalledOnce();
+    });
+
+    it('finishes a complete pass when released inside its final read', async () => {
+        setWantedStemTrack('final');
+        const drums = task('drums', 'drums', 0, async index => {
+            if (index === 4) releaseTrackStems('final', 'drums');
+        });
+        expect(await runTrackStems('final', bytes, drums.task)).toBe('drums finished');
+        expect(drums.stop).not.toHaveBeenCalled();
+    });
+
+    it('does not decode a cancelled selection or open a task released during decode', async () => {
+        setWantedStemTrack('stale');
+        const stale = runTrackStems('stale', bytes, task('drums', 'drums').task);
+        setWantedStemTrack('current');
+        expect(await stale).toBeNull();
+        expect(decodeAtRate).not.toHaveBeenCalled();
+        const current = task('drums', 'drums');
+        const voice = task('voice', 'vocals');
+        decodeAtRate.mockImplementationOnce(async () => {
+            releaseTrackStems('current', 'voice');
+            return { length: TOTAL, numberOfChannels: 1, getChannelData: () => signal };
+        });
+        expect(await Promise.all([runTrackStems('current', bytes, current.task), runTrackStems('current', bytes, voice.task)]))
+            .toEqual(['drums finished', null]);
+        expect(voice.segments).toEqual([]);
     });
 
     it('stops every task once the track is left, and answers null without bytes', async () => {

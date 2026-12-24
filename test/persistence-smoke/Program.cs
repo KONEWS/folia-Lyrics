@@ -8,6 +8,7 @@ var root = Path.GetFullPath(DataFiles.Root);
 Directory.CreateDirectory(root);
 try
 {
+    SynchronizedLyricsChecks.Run(Check);
     var host = new MainWindow();
     Check(host.SaveTopmost(false), "initial preferences save succeeds");
     Check(host.Messages.Count == 1 && host.Messages[0].Type == "preferences", "successful saves publish preferences without an error notice");

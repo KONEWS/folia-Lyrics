@@ -11,6 +11,7 @@
 - `utils/lyrics/`、`workers/lyricsParser.worker.ts`：本地及在线歌词的解析、时序和分词。
 - `services/onlineMusic/qq/qrcDecrypt.ts`：QQ QRC 的本地解密，没有平台请求。
 - `services/analysis/`、`workers/audioAnalysis.worker.ts`：用户选择的本地音频分析；权重由桌面宿主注册并从包内读取。
+- `desktopLyrics/progressChorusMarker.ts` 读取来源明确标注的副歌，用媒体时间和歌词偏移计算进度条刻度。
 - `stores/`、`services/appDatabase.ts`：本地偏好及 IndexedDB 数据。已发布的存储名称和数据库升级历史保持兼容。
 - `components/modal/settings/kit/`、`components/shared/`：共用控件。
 - `types/`：渲染、历史数据和桌面设置契约；部分旧数据字段仅为兼容已保存的歌词与配置保留。

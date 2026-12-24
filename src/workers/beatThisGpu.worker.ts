@@ -87,6 +87,13 @@ const openDevice = async (): Promise<GPUDevice> => {
     return opened;
 };
 
+// Keep the worker stack in diagnostics without logging transferred model or audio buffers.
+const reportFailure = (request: Request, error: unknown, scope?: 'model' | 'device') => {
+    const target = request.kind === 'load' ? request.model : request.kind;
+    console.warn(`[beat-this-gpu] ${target} ${scope ?? 'operation'} failed`, error);
+    self.postMessage({ id: request.id, error: String((error as Error)?.message ?? error), ...(scope ? { scope } : {}) });
+};
+
 self.onmessage = async (event: MessageEvent<Request>) => {
     const request = event.data;
     try {
@@ -95,7 +102,7 @@ self.onmessage = async (event: MessageEvent<Request>) => {
             try {
                 opened = await openDevice();
             } catch (error) {
-                self.postMessage({ id: request.id, error: String((error as Error)?.message ?? error), scope: 'device' });
+                reportFailure(request, error, 'device');
                 return;
             }
             if (request.model === 'htdemucs') {
@@ -109,7 +116,7 @@ self.onmessage = async (event: MessageEvent<Request>) => {
                         // about 9% slower a segment on an M4, the same weights.
                         htdemucs = await HtdemucsWgsl.create(opened, request.weights, request.manifest, { sources: [0, 1, 2, 3] });
                     } catch (error) {
-                        self.postMessage({ id: request.id, error: String((error as Error)?.message ?? error), scope: 'model' });
+                        reportFailure(request, error, 'model');
                         return;
                     }
                 }
@@ -122,7 +129,7 @@ self.onmessage = async (event: MessageEvent<Request>) => {
                 try {
                     models.set(request.model, await BeatThisWgsl.create(opened, request.weights, request.manifest, { f16: f16 ? 'storage' : undefined }));
                 } catch (error) {
-                    self.postMessage({ id: request.id, error: String((error as Error)?.message ?? error), scope: 'model' });
+                    reportFailure(request, error, 'model');
                     return;
                 }
             }
@@ -134,7 +141,7 @@ self.onmessage = async (event: MessageEvent<Request>) => {
             try {
                 opened = await openDevice();
             } catch (error) {
-                self.postMessage({ id: request.id, error: String((error as Error)?.message ?? error), scope: 'device' });
+                reportFailure(request, error, 'device');
                 return;
             }
             if (lost) throw new Error(lost);
@@ -194,13 +201,12 @@ self.onmessage = async (event: MessageEvent<Request>) => {
             try {
                 percussive = await runPercussiveEnergy(device, request.percussive.mel, request.percussive.frames, pacing());
             } catch (error) {
-                console.warn(`[beat-this-gpu] percussive energy failed: ${(error as Error)?.message ?? error}`);
+                console.warn('[beat-this-gpu] percussive energy failed', error);
             }
         }
         const tracks = [...beat, ...downbeat, ...(percussive ? [percussive.percussive, percussive.total] : [])];
         self.postMessage({ id: request.id, result: { beat, downbeat, percussive, paced } }, { transfer: tracks.map(track => track.buffer) });
     } catch (error) {
-        self.postMessage({ id: request.id, error: String((error as Error)?.message ?? error) });
+        reportFailure(request, error);
     }
 };
-

@@ -1,12 +1,19 @@
-# folia-Lyrics 0.5.7
+# folia-Lyrics 0.5.8
 
 Windows 歌词显示器，自身不播放音频。使用 Windows GSMTC 获取其他播放器公开的歌曲和进度，使用 WASAPI 默认输出设备的混合声音驱动原版歌词动效。
 
+**0.5.8 更新**　本次选择性同步至上游 Folia 0.8.4（`20381e2ad`）。
+
+- 在歌词样式里选择「调谐」，可切换角色和四种场景。雾笺新增雪夜街道，漫游背景新增 ASCII 效果。要显示完整街景，请在「背景」页开启「启用原版歌词背景」，并关闭窗口透明背景。关闭原版背景后会保留雾面、雪花和歌词。
+- 雾笺沿用原有的 AnimCJK 笔顺数据与字体骨架回退。桌面程序不含上游新增的笔顺模型。
+- 进度条可标出歌词来源明确标注的第一处副歌。提前或延后歌词时，标记位置随之改变。可在「全局」关闭标记。
+- 加载本地音频时优先使用同名歌词文件，其次保留已有时间轴的内嵌歌词。只有纯文本或未写歌词时，程序会尝试读取以毫秒计时的 ID3 SYLT 标签。
+
 0.5.7 同步至上游 `cdb08291d`（v0.7.29 之后）：新增「隐喻」歌词样式及其搜索、备份和静态预览图，同步封面主题取色与行级 TTML 时轴修复，并修复图片子窗口按 Esc 连带关闭父设置窗口的问题。详见 [上游同步记录](docs/UPSTREAM-SYNC.md)。
 
-当前版本为 0.5.7，正式发布页为 [0.5.7 发布页](https://github.com/KONEWS/folia-Lyrics/releases/tag/desktop-v0.5.7)。独立程序为 `FoliaLyrics-0.5.7-win-x64.exe`，同时提供 `SHA256SUMS.txt`。本地独立程序位于 `release/0.5.7/FoliaLyrics-0.5.7-win-x64.exe`；重新编译默认输出到 `release/0.5.7/win-x64/FoliaLyrics.exe`。此前版本与本地测试包继续保留。
+当前版本为 0.5.8，正式发布页为 [0.5.8 发布页](https://github.com/KONEWS/folia-Lyrics/releases/tag/desktop-v0.5.8)。独立程序为 `FoliaLyrics-0.5.8-win-x64.exe`，同时提供 `SHA256SUMS.txt`。本地独立程序位于 `release/0.5.8/FoliaLyrics-0.5.8-win-x64.exe`；重新编译默认输出到 `release/0.5.8/win-x64/FoliaLyrics.exe`。此前版本与本地测试包继续保留。
 
-直接下载：[Windows x64 EXE](https://github.com/KONEWS/folia-Lyrics/releases/download/desktop-v0.5.7/FoliaLyrics-0.5.7-win-x64.exe) · [SHA-256 校验文件](https://github.com/KONEWS/folia-Lyrics/releases/download/desktop-v0.5.7/SHA256SUMS.txt)。
+直接下载：[Windows x64 EXE](https://github.com/KONEWS/folia-Lyrics/releases/download/desktop-v0.5.8/FoliaLyrics-0.5.8-win-x64.exe) · [SHA-256 校验文件](https://github.com/KONEWS/folia-Lyrics/releases/download/desktop-v0.5.8/SHA256SUMS.txt)。
 
 0.5.3 内置 HarmonyOS Sans SC 字体，更新演示歌词，修正窄窗口换行与快捷参数滑块。
 
@@ -348,7 +355,7 @@ Windows 歌词显示器，自身不播放音频。使用 Windows GSMTC 获取其
 4. 底部三个按钮控制外部播放器的上一首、暂停/继续、下一首；切歌后自动匹配新歌词。
 5. 从首页或设置启动音乐软件成功后，Folia 会直接跟随所点击的软件，原先固定了其他来源也会更新；启动失败保留原来源。仍需在音乐软件中播放歌曲，媒体会话出现后自动同步。启动时歌词窗口会立即前置并临时置顶，成功后保持约 5 秒，避免被刚打开的播放器遮住；之后恢复原来的置顶设置，期间手动修改置顶会立即生效。椒盐等商店图标优先读取高分辨率资源并修正透明留白，已有绑定也会更新。
 6. 点击窗口左上角标题，直接在下拉列表中选择自动跟随或运行中的应用；一致的音浪图标在播放时起伏，暂停时静止。已绑定但未运行的传统程序和商店应用均可预选。
-7. 顶栏直接选择 17 种动态样式、显示译文和窗口置顶；右侧设置仍可调整歌词匹配、时间微调和声音响应。
+7. 当前源码的顶栏可直接选择 18 种动态样式、显示译文和窗口置顶；右侧设置仍可调整歌词匹配、时间微调和声音响应。
 8. 顶栏按钮进入/退出全屏；Esc 退出全屏、关闭设置或恢复控制栏。窗口与全屏沉浸时，鼠标移到顶部呼出顶栏及设置入口，移到底部呼出播放控件，离开后收起；开启鼠标穿透后，Ctrl+Alt+L 或双击托盘图标恢复。
 
 ## 兼容性与边界
@@ -392,6 +399,7 @@ Windows 歌词显示器，自身不播放音频。使用 Windows GSMTC 获取其
 
 - 桌面宿主主动发送的 HTTP 请求仅用于 QQ、网易云、酷狗和 LRCLIB 的歌词搜索与下载，由 `native/Online/OnlineHttp.cs` 执行；原版的账号登录、在线音乐播放、云同步、更新、遥测和远程控制实现已移除。
 - `native/WindowNetwork.cs` 和 `desktop.html` 限制 WebView 只读取安装包资源、内存资源及用户选择的本地视频。`https://folia.local/` 和 `https://folia-video.local/` 是宿主提供的本地资源地址，不访问互联网。
+- 首次构建会下载并校验用于本地音频分析的 Beat This! 与 htdemucs 两份模型，共 132,940,447 字节。打包前再次核对模型文件名、大小和 SHA-256。
 - 字体、笔顺数据和分析模型随包提供；音频分析在本机执行，封面从播放器的 Windows 媒体接口读取。旧配置中的远程视频地址不再使用，网页背景回退为普通背景，导入导出也不再携带网页背景地址列表。
 - 已关闭 WebView 的 SmartScreen 网页信誉检查和自动崩溃上传；崩溃转储保留在本机。Windows 与 WebView2 Runtime 的必需诊断和 Runtime 更新由系统管理，应用无法通过这些设置保证系统层零联网，见[微软 WebView2 数据与隐私说明](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy)。
 - 本节约束发布程序的运行行为；开发时安装依赖、首次下载模型和构建工具仍需要联网。
@@ -404,7 +412,7 @@ npm run typecheck:desktop
 npm run build:desktop
 npm run test:desktop
 node tools/package-web.mjs
-dotnet publish native/FoliaLyrics.csproj -c Release -r win-x64 --self-contained true -o release/0.5.5.1/win-x64
+dotnet publish native/FoliaLyrics.csproj -c Release -r win-x64 --self-contained true -o release/0.5.8/win-x64
 ```
 
 `build-windows.cmd` 从 `native/FoliaLyrics.csproj` 读取版本，输出到 `release/<版本>/win-x64/`。每次更新递增原生版本号后重新构建，即可得到独立的版本文件夹；手动执行上述发布命令时，也应将输出路径中的版本同步更新。

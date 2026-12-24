@@ -16,6 +16,7 @@ import { useDesktopHotkeys } from './useDesktopHotkeys';
 import { useMediaControls } from './useMediaControls';
 import { useDesktopPlaybackInput } from './useDesktopPlaybackInput';
 import SystemVolumeFeedback from './SystemVolumeFeedback';
+import { HarmonyTopContext } from '../components/visualizer/harmonyLayout';
 import { useDesktopSubtitleLayout } from './useDesktopSubtitleLayout';
 import { useImmersiveToggleIdle } from './useImmersiveToggleIdle';
 import DesktopWaitingScreen from './DesktopWaitingScreen';
@@ -86,7 +87,9 @@ export default function DesktopLyrics() {
     hasLyrics: state.lyrics.lines.length > 0, clickThrough: state.clickThrough, fullscreen: state.fullscreen, restore: state.restore, preferences: state.preferences });
   const immersiveToggleHidden = useImmersiveToggleIdle(glassSurface, immersive);
   const footerVisible = !immersive || controlsRevealed;
-  useDesktopSubtitleLayout(glassSurface, footer, footerVisible);
+  const harmonyTop = useDesktopSubtitleLayout(glassSurface, footer, {
+    footerVisible, topVisible: !immersive || topControlsRevealed, fullscreen: state.fullscreen,
+  });
   const playing = manual.enabled ? manual.playing : state.session.playing && state.session.hasTimeline && !state.connectionError;
   const duration = manual.enabled ? state.lyrics.lines.at(-1)?.endTime ?? 0 : state.session.duration;
   const livePreviewSource = useDesktopPreviewSource({ lines: segmentation.lyrics.lines, duration, songTitle: title, coverUrl: cover, currentLineIndex: runtime.lineIndex, seed: state.session.key || title || 'desktop' }, { currentTime: runtime.currentTime, audioPower: runtime.audioPower, audioBands: runtime.audioBands }, runtime.playbackTime);
@@ -157,9 +160,9 @@ export default function DesktopLyrics() {
     connectionError={state.connectionError} lyricStatus={state.lyricStatus} title={title} scanning={state.scan.active} onSettings={showSettings}/>;
   return <main ref={glassSurface} style={coverTheme.style} className={`desktop-lyrics ${coverTheme.active ? 'cover-theme' : ''} ${immersive ? 'immersive' : ''} ${cursorHidden ? 'cursor-idle' : ''} ${immersiveToggleHidden ? 'immersive-toggle-idle' : ''} ${controlsRevealed ? 'controls-revealed' : ''} ${topControlsRevealed ? 'top-controls-revealed' : ''} ${state.fullscreen ? 'native-fullscreen' : ''} ${state.appearance.acrylic ? 'native-acrylic' : ''} ${state.appearance.transparent ? 'transparent-background' : ''} ${state.appearance.solid ? 'solid-surfaces' : ''} ${state.appearance.highContrast ? 'high-contrast' : ''}`}>
     {state.appearance.transparent ? <div className="transparent-veil" aria-hidden="true"/> : <AcrylicBackdrop cover={cover}/>}<WindowChrome session={state.session} apps={state.preferences.musicApps} preferred={state.preferences.source}/><div className="desktop-stage">
-    <DesktopVideoPlayback clock={runtime.playbackTime} playing={playing} transparent={Boolean(state.appearance.transparent)}>{stageLoaded.current ? <Suspense fallback={waiting}><DesktopStage ready={hasLyrics && fontsReady} fallback={hasLyrics ? null : waiting} duration={duration} mode={mode} onRecover={recoverStage} currentTime={runtime.currentTime} currentLineIndex={runtime.lineIndex} lines={segmentation.lyrics.lines} theme={visual.mergedTheme}
+    <DesktopVideoPlayback clock={runtime.playbackTime} playing={playing} transparent={Boolean(state.appearance.transparent)}>{stageLoaded.current ? <Suspense fallback={waiting}><HarmonyTopContext.Provider value={harmonyTop}><DesktopStage ready={hasLyrics && fontsReady} fallback={hasLyrics ? null : waiting} duration={duration} mode={mode} onRecover={recoverStage} currentTime={runtime.currentTime} currentLineIndex={runtime.lineIndex} lines={segmentation.lyrics.lines} theme={visual.mergedTheme}
         audioPower={runtime.audioPower} audioBands={runtime.audioBands} songTitle={title} songArtist={artist} coverUrl={cover || undefined} showText paused={!playing || visualSection !== null} suspended={visualSection !== null}
-        seed={state.session.key || title || 'desktop'} isPreviewMode={false} {...visual.rendererProps} isPlayerChromeHidden={!footerVisible}/></Suspense> : waiting}</DesktopVideoPlayback></div>
+        seed={state.session.key || title || 'desktop'} isPreviewMode={false} {...visual.rendererProps} isPlayerChromeHidden={!footerVisible}/></HarmonyTopContext.Provider></Suspense> : waiting}</DesktopVideoPlayback></div>
     <DesktopTopbar title={title} artist={artist} cover={cover} mode={mode} onMode={changeMode} visualModel={visual} translated={translated} onTranslated={changeTranslated}
       topmost={state.preferences.topmost} onTopmost={value => send('topmost', value)} playing={playing} connected={Boolean(state.session.key)} manual={manual.enabled}
       panel={panel} onPanel={() => { if (panel) { cancelSettingsOpening(); setPanel(false); } else showSettings(); }} immersive={immersive} onImmersive={() => { cancelSettingsOpening(); setImmersive(!immersive); setPanel(false); setVisualSection(null); setSegmentationOpen(false); }}
@@ -173,7 +176,7 @@ export default function DesktopLyrics() {
       refreshingTheme={coverTheme.refreshing} refreshThemeUnavailableReason={coverTheme.refreshUnavailableReason} onRefreshTheme={coverTheme.refresh}/>
     <footer ref={footer} className="desktop-statusbar desktop-playback-bar"><div className="status-left"><ClockReadout time={runtime.playbackTime} duration={duration}/></div>
       <PlaybackControls session={state.session} controls={mediaControls}/></footer>
-    {!immersive || immersiveProgress ? <AudioProgress time={runtime.playbackTime} duration={duration} spectrum={runtime.audioBands.spectrum} input={state.spectrum}
+    {!immersive || immersiveProgress ? <AudioProgress time={runtime.playbackTime} duration={duration} spectrum={runtime.audioBands.spectrum} input={state.spectrum} lyrics={state.lyrics} offset={offset}
       playing={playing} unavailable={Boolean(state.connectionError) || !manual.enabled && !state.session.hasTimeline}/> : null}
     {panel ? <ControlPanel mode={mode} onMode={changeMode} session={state.session} preferences={state.preferences} library={state.library} online={state.online} scan={state.scan} offset={offset} onOffset={changeOffset}
       translated={translated} onTranslated={changeTranslated} immersiveProgress={immersiveProgress} onImmersiveProgress={changeImmersiveProgress} manual={manual} setManual={setManual} audioStatus={state.audioStatus}

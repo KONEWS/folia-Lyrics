@@ -1,5 +1,9 @@
 {
   "_comment": [
+    "Windows .NET desktop: build/fetchModels.mjs verifies only the two audio models listed below.",
+    "tools/desktopAnalysisModels.mjs copies them into analysis-models/. WebView2 reads the installed files",
+    "and checks size and SHA-256 before local WebGPU inference. The packaging notes below refer to upstream Folia.",
+    "",
     "The analysis model weights the installer ships: what they are, where a build gets them, and how to",
     "know a copy is intact. Read by build/fetchModels.mjs, which puts them in models/ (by hand, and from",
     "build/beforePack.cjs when packaging); electron-builder's extraResources takes them from there. The",

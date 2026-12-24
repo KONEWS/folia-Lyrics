@@ -13,6 +13,7 @@ import {
     type CladdaghTuning,
     type MonetTuning,
     type DualTheme,
+    type NomandBackgroundTuning,
     type Theme,
 } from '../types';
 import { normalizeRandomVisualizerModes } from './randomVisualizerModes';
@@ -256,6 +257,26 @@ const decompressMonetBackground = (o: any): any => ({
     backgroundStreaksEnabled: o.mbse !== undefined ? o.mbse : DEFAULT_MONET_BACKGROUND_TUNING.backgroundStreaksEnabled,
 });
 
+/** The Nomand ASCII effect's fields under their short keys; absent fields stay absent. */
+interface CompressedNomandAscii {
+    as?: number;
+    am?: number;
+    aoc?: boolean;
+    ai?: boolean;
+}
+const compressNomandAscii = (t: Partial<NomandBackgroundTuning>): CompressedNomandAscii => ({
+    ...(t.asciiScale !== undefined ? { as: t.asciiScale } : {}),
+    ...(t.asciiMotion !== undefined ? { am: t.asciiMotion } : {}),
+    ...(t.asciiOriginalColors !== undefined ? { aoc: t.asciiOriginalColors } : {}),
+    ...(t.asciiInverted !== undefined ? { ai: t.asciiInverted } : {}),
+});
+const decompressNomandAscii = (o: CompressedNomandAscii): Partial<NomandBackgroundTuning> => ({
+    ...(o.as !== undefined ? { asciiScale: o.as } : {}),
+    ...(o.am !== undefined ? { asciiMotion: o.am } : {}),
+    ...(o.aoc !== undefined ? { asciiOriginalColors: o.aoc } : {}),
+    ...(o.ai !== undefined ? { asciiInverted: o.ai } : {}),
+});
+
 const compressNomandBackground = (t: any): any => ({
     is: t.imageSource,
     ...(t.effect !== undefined ? { e: t.effect } : {}),
@@ -278,6 +299,7 @@ const compressNomandBackground = (t: any): any => ({
     ...(t.lensDistortionSpread !== undefined ? { lds: t.lensDistortionSpread } : {}),
     ...(t.lensDistortionBulge !== undefined ? { ldb: t.lensDistortionBulge } : {}),
     ...(t.lensDistortionDispersion !== undefined ? { ldd: t.lensDistortionDispersion } : {}),
+    ...compressNomandAscii(t as Partial<NomandBackgroundTuning>),
     oe: t.overlayEnabled,
     oo: t.overlayOpacity,
 });
@@ -305,6 +327,7 @@ const decompressNomandBackground = (o: any): any => ({
     ...(o.lds !== undefined ? { lensDistortionSpread: o.lds } : {}),
     ...(o.ldb !== undefined ? { lensDistortionBulge: o.ldb } : {}),
     ...(o.ldd !== undefined ? { lensDistortionDispersion: o.ldd } : {}),
+    ...decompressNomandAscii(o as CompressedNomandAscii),
     overlayEnabled: o.oe !== undefined ? o.oe : DEFAULT_NOMAND_BACKGROUND_TUNING.overlayEnabled,
     overlayOpacity: o.oo !== undefined ? o.oo : DEFAULT_NOMAND_BACKGROUND_TUNING.overlayOpacity,
 });
@@ -578,6 +601,7 @@ export const compressConfig = (config: any): string => {
     if (config.desktopBackgroundEnabled !== undefined) minified.dbe = config.desktopBackgroundEnabled;
     if (config.desktopSettingsTransparency !== undefined) minified.dst = config.desktopSettingsTransparency;
     if (config.desktopScene !== undefined) minified.dsc = config.desktopScene;
+    if (config.progressBarChorusMarker !== undefined) minified.pcm = config.progressBarChorusMarker;
     if (config.useCoverColorBg !== undefined) minified.ccb = config.useCoverColorBg;
     if (config.disableVisualizerGeometricBackground !== undefined) minified.dvgb = config.disableVisualizerGeometricBackground;
     if (config.disableVisualizerVignette !== undefined) minified.dvv = config.disableVisualizerVignette;
@@ -737,6 +761,7 @@ export const decompressConfig = (str: string): any => {
         if (parsed.dbe !== undefined) decompressed.desktopBackgroundEnabled = parsed.dbe;
         if (parsed.dst !== undefined) decompressed.desktopSettingsTransparency = parsed.dst;
         if (parsed.dsc !== undefined) decompressed.desktopScene = parsed.dsc;
+        if (parsed.pcm !== undefined) decompressed.progressBarChorusMarker = parsed.pcm;
         if (parsed.bo !== undefined) decompressed.backgroundOpacity = parsed.bo;
         if (parsed.ccb !== undefined) decompressed.useCoverColorBg = parsed.ccb;
         if (parsed.dvgb !== undefined) decompressed.disableVisualizerGeometricBackground = parsed.dvgb;
@@ -812,7 +837,7 @@ export const decompressConfig = (str: string): any => {
             'useCoverColorBg', 'disableVisualizerGeometricBackground', 'disableVisualizerVignette', 'staticMode',
             'lyricRenderQuality', 'visualizerOpacity', 'visualizerFrameRate', 'hidePlayerTranslationSubtitle', 'showSubtitleTranslation', 'subtitleContentMode',
             'subtitleOverlayLayout', 'subtitleOverlayBackground', 'subtitleUpcomingLyricsBlur', 'subtitleOverlayOpacity',
-            'showHarmonySubtitle', 'harmonySubtitleBackground',
+            'showHarmonySubtitle', 'harmonySubtitleBackground', 'progressBarChorusMarker',
             'lyricsFontStyle', 'lyricsFontScale', 'lyricsFontWeight', 'lyricsFontFallbackFamilies', 'lyricsCustomFontFamily',
             'subtitleFontInheritsLyrics', 'subtitleFontScale', 'subtitleFontStyle', 'subtitleFontWeight', 'subtitleFontFamily',
             'subtitleFontFallbackFamilies', 'visualizerTunings', 'classicTuning',

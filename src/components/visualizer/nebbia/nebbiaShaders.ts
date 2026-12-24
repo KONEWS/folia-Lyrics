@@ -16,7 +16,7 @@ void main() { vUv = aPos * 0.5 + 0.5; vUv.y = 1.0 - vUv.y; gl_Position = vec4(aP
 
 // 窗外场景（nebbiaSceneGlsl.ts 或 nebbiaAquaGlsl.ts）读的 uniform，几个程序共用
 const sceneUniforms = (sceneGlsl: string) => /* glsl */ `precision highp float;
-uniform vec2 uRes, uSceneShift; uniform float uTime, uBus, uNeon;
+uniform vec2 uRes, uSceneShift; uniform float uTime, uBus, uNeon, uSnowNight, uDay, uSnowLight;
 uniform vec3 uSky0, uSky1, uLa, uLb, uLc;
 // 聚光灯：光源（远处楼底）、照到玻璃上的点、光斑半径，都在 scene 坐标；uSpotI 强度
 uniform vec2 uSpotSrc, uSpotSrc2, uSpotTgt; uniform float uSpotR, uSpotI;
@@ -128,12 +128,14 @@ void main() {
   // 只让那儿的白气薄一点，糊糊的留个浅浅的印子。在周围四下取样糊开；新写的字在遮罩上是满的，取到的有一下超过 0.15
   // 就是挨着新字，不薄（不然新字外面也薄一圈）
   if (breath > 0.001) {
+    // 旧字被白气糊开的这一阵（melt，B 通道）门槛放宽到字自己消失的阈值，印子和字接得上；糊开完了（新字这时才写上来）门槛收回去，新字外面不薄一圈
+    float mg = smoothstep(0.0, 0.3, melt);
     float gr = 0.006 * uRes.y, ga = hash(px + 17.0) * 6.2832, gm = 0.0, gx = m;
     for (int i = 0; i < 4; i++) {
       float a = ga + float(i) * 1.5708, g = texture(uMask, gv + vec2(cos(a), sin(a)) * gr / uRes).r;
       gm += g; gx = max(gx, g);
     }
-    breath *= 1.0 - 0.55 * smoothstep(0.0, 0.07, gm * 0.25) * (1.0 - smoothstep(0.1, 0.15, gx));
+    breath *= 1.0 - 0.55 * smoothstep(0.0, 0.07, gm * 0.25) * (1.0 - smoothstep(0.1 + 0.1 * mg, 0.15 + 0.35 * mg, gx));
   }
   // 雾：模糊的窗外提亮发灰，光晕散得更开，加浓淡起伏和细颗粒，下半部分略浓
   float dens = uMist * (0.82 + 0.3 * vnoise(px / 380.0 + uTime * 0.015)) * (0.9 + 0.2 * vUv.y) + breath * 0.9;
@@ -169,6 +171,7 @@ void main() {
   vec4 rd = texture(uDrop, gv);
   vec4 fd = texture(uField, gv) * (1.0 - clear);
   // 和 raindrop-fx 一样，水珠周围一圈的雾也被抹掉
+  float writing = clear;
   clear = max(clear, smoothstep(0.93, 1.0, rd.a));
   vec3 col = fog;
   if (clear > 0.001) {
@@ -176,7 +179,14 @@ void main() {
     vec3 wiped = (uSeeThrough ? vec3(0.0) : scene(q, 0.0012) * 1.05) + haze * 0.02 * dens;
     float rim = clear * (1.0 - clear) * 4.0;
     col = mix(fog, wiped, clear) + rim * haze * 0.16 * dens;
-    if (uSeeThrough) alpha = mix(alpha, 0.02 * dens, clear) + rim * 0.16 * dens;
+    if (uSeeThrough) {
+      alpha = mix(alpha, 0.02 * dens, clear) + rim * 0.16 * dens;
+      // A dark desktop can be as dark as the mist. Add a translucent sheen only to the writing,
+      // leaving the drops, clear glass and the fully rendered street untouched.
+      float sheen = writing * 0.58 * (1.0 - smoothstep(0.2, 0.7, uMistTint.g));
+      col = mix(col, vec3(0.83, 0.90, 1.0), sheen);
+      alpha = mix(alpha, 1.0, sheen);
+    }
   }
   // 合成方式照搬 raindrop-fx 的 compose.glsl：阈值成形、按法线折射清晰的窗外、按光照明暗
   vec4 comp = vec4(rd.rgb + fd.rgb - 2.0 * rd.rgb * fd.rgb, max(rd.a, fd.a));
@@ -200,7 +210,7 @@ void main() {
     lens += (lambert - 0.8) * vec3(0.3, 0.3, 0.32) + spec * vec3(0.3, 0.3, 0.33) * uGlint;
     if (uSeeThrough) {
       // 和 raindrop-fx 一样，水珠是一颗透镜，里面是折射过来的背景。透明时拿不到窗后面的画面，折射的还是雾笺自己的
-      // 窗外（选了水族箱折射水族箱，别的折射雨夜街景）。白雾时水珠不透明：街景比雾暗，和透出后面的字一样是暗的；
+      // 窗外（选了水族箱折射水族箱，别的折射细雨都市）。白雾时水珠不透明：街景比雾暗，和透出后面的字一样是暗的；
       // 深色雾时字透出的后面比雾亮，水珠也要以透出后面为主：街景留一半不到，边上一圈折射的暗边
       float dark = 1.0 - dot(uMistTint, vec3(0.333));
       float rimA = (1.0 - smoothstep(0.975, 0.995, comp.a)) * 0.21;
@@ -236,8 +246,8 @@ export const NEBBIA_MAIN_FS = MAIN_FS(true);
 export const NEBBIA_MAIN_FALLBACK_FS = MAIN_FS(false);
 
 /**
- * 窗外场景和玻璃用的雾的预渲染和主画面（自己算雾的那一版也在）：街景配雨窗就是上面几个，水族箱换场景 GLSL 另拼一份；
- * 凝露玻璃的主画面多编一段冷凝水珠的画法（NEBBIA_DEW），雾的预渲染不看玻璃。
+ * 窗外场景和玻璃用的雾的预渲染和主画面（自己算雾的那一版也在）：雨夜和雪夜共用这套街景 GLSL（雪夜的雨改由雪的精灵画），
+ * 水族箱换场景 GLSL 另拼一份；凝露玻璃的主画面多编一段冷凝水珠的画法（NEBBIA_DEW），雾的预渲染不看玻璃。
  */
 export const nebbiaSceneShaders = (scene: NebbiaWindowScene, glass: NebbiaGlass = 'rain') => {
     const dew = glass === 'dew';

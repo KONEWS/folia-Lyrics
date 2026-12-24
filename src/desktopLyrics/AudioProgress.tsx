@@ -1,20 +1,27 @@
-import { useEffect, useId, useRef, type CSSProperties, type RefObject } from 'react';
+import { useEffect, useId, useMemo, useRef, type CSSProperties, type RefObject } from 'react';
 import { useMotionValueEvent, type MotionValue } from 'framer-motion';
 import i18n from '../i18n/config';
 import { timeLabel } from './clock';
+import type { LyricData } from '../types';
+import { usePlayerChromeSettingsStore } from '../stores/usePlayerChromeSettingsStore';
+import { chorusMarkerFraction, findSourceChorusStart } from './progressChorusMarker';
 import { AUDIO_PROGRESS_BARS, smoothSpectrumLevels, spectrumLevels, spectrumPath } from './audioProgressSpectrum';
 import './audio-progress.css';
 
 // src/desktopLyrics/AudioProgress.tsx: live output spectrum plus read-only, unshifted media progress.
 const SILENT_LEVELS = new Float32Array(AUDIO_PROGRESS_BARS);
 const SILENT_PATH = spectrumPath(SILENT_LEVELS);
-export default function AudioProgress({ time, duration, spectrum, input, playing, unavailable }: {
+export default function AudioProgress({ time, duration, spectrum, input, playing, unavailable, lyrics, offset }: {
+  lyrics: LyricData; offset: number;
   time: MotionValue<number>; duration: number; spectrum: MotionValue<Uint8Array<ArrayBuffer>>;
   input: RefObject<{ sampleRate: number }>; playing: boolean; unavailable: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null), clip = useRef<SVGRectElement>(null), line = useRef<SVGLineElement>(null), bars = useRef<SVGPathElement>(null);
   const levels = useRef(new Float32Array(AUDIO_PROGRESS_BARS)), lastFrame = useRef(0), lastSecond = useRef(-1);
   const id = useId().replace(/:/g, ''), known = !unavailable && Number.isFinite(duration) && duration > 0;
+  const markChorus = usePlayerChromeSettingsStore(state => state.progressBarChorusMarker);
+  const start = useMemo(() => markChorus ? findSourceChorusStart(lyrics) : null, [lyrics, markChorus]);
+  const marker = known ? chorusMarkerFraction(start, offset, duration) : null;
   const update = (value: number) => {
     const position = known && Number.isFinite(value) ? Math.min(duration, Math.max(0, value)) : 0;
     const x = known ? position / duration * 1000 : 0;
@@ -51,6 +58,7 @@ export default function AudioProgress({ time, duration, spectrum, input, playing
       <use className="spectrum-remaining" href={`#${id}-bars`}/><use className="spectrum-played" href={`#${id}-bars`} clipPath={`url(#${id}-clip)`}/>
       <line className="progress-track" x1="0" x2="1000" y1="49" y2="49"/>
       <line ref={line} className="progress-played" x1="0" x2="0" y1="49" y2="49"/>
+      {marker !== null && <line className="progress-chorus" x1={marker * 1000} x2={marker * 1000} y1="25" y2="49"/>}
     </svg>
   </div>;
 }

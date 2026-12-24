@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
-import { selectDesktopOption, setDesktopCoverTheme } from './desktop-select.mjs';
+import { setDesktopCoverTheme } from './desktop-select.mjs';
 import { visualDialog, backgroundDialog, visualFrame, emitVisual, openVisualSettings, closeVisualSettings,
   openBackgroundSettings, readVisual, waitVisual, reloadVisualSong } from './desktop-visual-fixture.mjs';
 
@@ -20,11 +20,12 @@ export async function verifySelectedControls(page, song, output) {
   const storageValue = (key, field) => page.evaluate(({ key, field }) => JSON.parse(localStorage.getItem(key) || '{}')[field], { key, field });
   const setMode = async mode => {
     const content = await openVisualSettings(page, 'visualizer');
-    await content.locator(`[data-visual-mode="${mode}"]`).click(); await waitVisual(page, { mode });
+    await visualDialog(page).locator(`[data-style-shelf] [role="radio"][data-value="${mode}"]`).click(); await waitVisual(page, { mode });
     const card = content.locator(`[data-visualizer-settings="${mode}"]`); await card.waitFor(); return card;
   };
   // Contrast is observed on the original control, including hovered states; renderer values are read independently below.
   const skin = async (controls, context, systemContrast = false) => {
+    await settleSkin(controls);
     const rows = await controls.locator('button[aria-pressed]').evaluateAll(elements => elements.map(element => {
       const style = getComputedStyle(element);
       return { label: element.textContent.trim(), selected: element.getAttribute('aria-pressed'), disabled: element.disabled,
@@ -39,14 +40,30 @@ export async function verifySelectedControls(page, song, output) {
       assert(!/[✓✔☑]/.test(row.label), `${context}: original option text remains unchanged`);
     }
     if (systemContrast) {
-      assert.equal(selected.borderStyle, 'double'); assert(selected.borderWidth >= 3);
-      assert.notEqual(other.borderStyle, selected.borderStyle, `${context}: the operating-system contrast mode retains a distinct selected border`);
+      const selectedOutline = await controls.locator('button[aria-pressed="true"]').evaluate(button => {
+        const css = getComputedStyle(button);
+        return { style: css.outlineStyle, width: parseFloat(css.outlineWidth) };
+      });
+      assert.equal(selectedOutline.style, 'double'); assert(selectedOutline.width >= 3);
     } else {
-      assert.notEqual(selected.background, other.background, `${context}: selected fill differs from the ordinary flat control`);
-      assert.notEqual(selected.border, other.border, `${context}: selected accent border differs from the ordinary border`);
-      assert(selected.weight >= 600 && other.weight === 400, `${context}: selected text is visibly heavier`);
-      assert.equal(selected.shadow, 'none', `${context}: selection has no reflective inner outline`);
-      assert.equal(other.shadow, 'none', `${context}: ordinary controls have no reflective inner outline`);
+      // The settings kit draws one sliding selection behind otherwise transparent buttons.
+      const mark = controls.locator('[data-segmented-mark]');
+      const element = await controls.elementHandle();
+      try {
+        await page.waitForFunction(element => {
+          const target = element.querySelector('button[aria-pressed=true]')?.getBoundingClientRect();
+          const rect = element.querySelector('[data-segmented-mark]')?.getBoundingClientRect();
+          return rect && target && Math.abs(rect.left + rect.width / 2 - target.left - target.width / 2) < 1
+            && Math.abs(rect.top + rect.height / 2 - target.top - target.height / 2) < 1;
+        }, element);
+      } finally { await element.dispose(); }
+      const marker = await mark.evaluate(element => ({ fill: getComputedStyle(element).backgroundColor,
+        track: getComputedStyle(element.parentElement).backgroundColor, bounds: element.getBoundingClientRect().toJSON() }));
+      assert.notEqual(marker.fill, marker.track, `${context}: selected marker stands out from the track`);
+      assert.notEqual(marker.fill, 'rgba(0, 0, 0, 0)');
+      assert(marker.bounds.width > selected.bounds.width * 0.7 && marker.bounds.height > selected.bounds.height * 0.7);
+      selected.background = marker.fill;
+      selected.mark = marker.bounds;
     }
     samples.push({ context, rows }); return selected;
   };
@@ -74,8 +91,10 @@ export async function verifySelectedControls(page, song, output) {
   const switchSkin = async (control, context, systemContrast = false) => {
     const sample = await control.evaluate(element => {
       const style = getComputedStyle(element), bounds = element.getBoundingClientRect(), thumb = element.firstElementChild.getBoundingClientRect();
+      const thumbStyle = getComputedStyle(element.firstElementChild);
       return { checked: element.getAttribute('aria-checked'), background: `${style.backgroundImage}|${style.backgroundColor}`,
-        trackColor: style.backgroundColor, thumbColor: getComputedStyle(element.firstElementChild).backgroundColor,
+        trackColor: style.backgroundColor, thumbColor: thumbStyle.backgroundColor,
+        thumbPosition: [thumbStyle.left, thumbStyle.translate, thumbStyle.transform],
         border: style.borderTopColor, borderWidth: parseFloat(style.borderTopWidth), borderStyle: style.borderTopStyle,
         thumbOffset: thumb.x - bounds.x, thumbWidth: thumb.width, bounds: bounds.toJSON(),
         checks: element.querySelectorAll('.lucide-check,.lucide-check-check').length };
@@ -98,7 +117,10 @@ export async function verifySelectedControls(page, song, output) {
     await control.scrollIntoViewIfNeeded(); await page.mouse.move(40, 120); await settleSkin(control);
     const idle = await switchSkin(control, `${context}-idle`, systemContrast);
     await control.hover(); await settleSkin(control); const hovered = await switchSkin(control, `${context}-hover`, systemContrast);
-    assert.equal(hovered.checked, idle.checked); assert.equal(hovered.thumbOffset, idle.thumbOffset);
+    assert.equal(hovered.checked, idle.checked);
+    assert.deepEqual(hovered.thumbPosition, idle.thumbPosition, `${context}: hover preserves the thumb's local CSS position`);
+    // Subtracting two screen coordinates on a scaled studio panel introduces fractional rounding.
+    assert(Math.abs(hovered.thumbOffset - idle.thumbOffset) < 0.01, `${context}: hover moved the switch thumb`);
     if (idle.checked === 'true') {
       assert.equal(hovered.background, idle.background, `${context}: the checked switch keeps its selected fill on hover`);
       assert.equal(hovered.border, idle.border);
@@ -152,16 +174,16 @@ export async function verifySelectedControls(page, song, output) {
     checks.push('the genuine Monet keyword-colouring switch displays the persisted renderer setting with distinct checked/unchecked fill and thumb positions, including hover');
 
     stage = 'background-preset';
-    const background = await openBackgroundSettings(page); assert.equal(await visualDialog(page).count(), 0);
-    assert.equal(await backgroundDialog(page).getByRole('tablist').count(), 0);
-    await selectDesktopOption(page, '背景类型', { value: 'monet' }); await waitVisual(page, { 'background.mode': 'monet' });
+    const background = await openBackgroundSettings(page); assert.equal(await visualDialog(page).count(), 1);
+    assert.equal(await backgroundDialog(page).getByRole('tab', { name: '背景', selected: true, exact: true }).count(), 1);
+    await background.getByRole('radiogroup', { name: '背景类型', exact: true }).locator('[data-value="monet"]').click(); await waitVisual(page, { 'background.mode': 'monet' });
     const wash = group(background.locator('[data-background-settings="monet"]'), '水洗色彩');
     for (const [label, value] of [['自定义', 'custom'], ['主题色', 'theme']]) {
       await wash.getByRole('button', { name: label, exact: true }).click(); await waitVisual(page, { 'background.monet.tuning.backgroundWashColorMode': value });
       assert.equal(await wash.getByRole('button', { name: label, exact: true }).getAttribute('aria-pressed'), 'true');
       assert.equal(await storageValue('monet_background_tuning', 'backgroundWashColorMode'), value); await hoverSkin(wash, `background-wash-${value}`);
     }
-    checks.push('the permanent background entry retains its independent page and the original Monet theme/custom wash preset applies and clearly marks the same persisted background setting');
+    checks.push('the permanent background entry opens the studio background tab and the original Monet theme/custom wash preset applies and clearly marks the same persisted background setting');
 
     stage = 'cover-themes'; card = await setMode('lumiere'); keyword = card.getByRole('switch', { name: '关键字着色', exact: true });
     const cover = fill => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="${fill}"/></svg>`)}`;
@@ -202,11 +224,14 @@ export async function verifySelectedControls(page, song, output) {
     await setKeyword(keyword, true, 'monet', 'keywordColoringEnabled'); await hoverSwitch(keyword, 'solid-surface');
     await emitVisual(page, 'appearance', { acrylic: false, transparent: false, solid: true, highContrast: true }); await page.locator('.high-contrast').waitFor();
     await hoverSwitch(keyword, 'high-contrast', true);
+    const presets = card.locator('[role="group"]:has(> [data-segmented-mark])').first();
+    await skin(presets, 'high-contrast-segmented', true);
     await setKeyword(keyword, false, 'monet', 'keywordColoringEnabled'); await hoverSwitch(keyword, 'high-contrast-off', true);
     await setKeyword(keyword, true, 'monet', 'keywordColoringEnabled');
     await emitVisual(page, 'appearance', { acrylic: false, transparent: false, solid: false, highContrast: false });
     await page.locator('.high-contrast').waitFor({ state: 'detached' }); await page.emulateMedia({ forcedColors: 'active' });
     await hoverSwitch(keyword, 'forced-colors', true);
+    await skin(presets, 'forced-colors-segmented', true);
     await setKeyword(keyword, false, 'monet', 'keywordColoringEnabled'); await hoverSwitch(keyword, 'forced-colors-off', true);
     await page.emulateMedia({ forcedColors: 'none' });
     checks.push('solid fallback keeps the flat selected treatment without reflection; high contrast and forced colours preserve a distinct double selected border without relying on translucent fills or checkmarks');
@@ -216,10 +241,10 @@ export async function verifySelectedControls(page, song, output) {
       'visualizerTunings.lumiere.renderQuality': 'balanced', 'background.monet.tuning.backgroundWashColorMode': 'theme' });
     card = await setMode('monet'); keyword = card.getByRole('switch', { name: '关键字着色', exact: true }); assert.equal(await keyword.getAttribute('aria-checked'), 'false');
     await hoverSwitch(keyword, 'reload-monet');
-    assert.deepEqual(await visualDialog(page).getByRole('tab').allTextContents(), ['通用', '歌词动画', '字幕']);
+    assert.deepEqual(await visualDialog(page).getByRole('tab').allTextContents(), ['歌词动画', '背景', '字体', '字幕', '全局']);
     await setMode('lumiere'); await waitVisual(page, { 'visualizerTunings.lumiere.keywordColors': true });
-    await openBackgroundSettings(page); assert.equal(await backgroundDialog(page).getByRole('tablist').count(), 0);
-    checks.push('a real browser reload restores original keyword, quality and background values and their checked/pressed appearance, retaining three visual tabs and the separate background entry');
+    await openBackgroundSettings(page); assert.equal(await backgroundDialog(page).getByRole('tablist').count(), 1);
+    checks.push('a real browser reload restores original keyword, quality and background values and their checked/pressed appearance, retaining five studio tabs with the background entry');
     await writeFile(`${output}/selected-controls-results.json`, JSON.stringify({ checks, samples }, null, 2));
     console.log(`PASS selected original controls: ${checks.length} checks`); return checks;
   } catch (error) {

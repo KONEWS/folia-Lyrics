@@ -9,6 +9,7 @@ import { useVisualizerSettingsStore } from '../stores/useVisualizerSettingsStore
 import { useTypographySettingsStore } from '../stores/useTypographySettingsStore';
 import { useThemeSettingsStore } from '../stores/useThemeSettingsStore';
 import { useDesktopPanelSettingsStore } from '../stores/useDesktopPanelSettingsStore';
+import { usePlayerChromeSettingsStore } from '../stores/usePlayerChromeSettingsStore';
 import { applyTypographyPatch, applyVisualizerPatch, typographySetters, visualizerSetters, type DesktopTypographyPatch, type DesktopVisualizerPatch } from './desktopVisualFields';
 import { normalizeLyricRenderQuality } from '../utils/lyricRenderQuality';
 import { setStoredString } from '../stores/storagePrimitives';
@@ -61,6 +62,7 @@ export function exportDesktopVisualConfig(format: 'json' | 'code', options: Opti
   const config = { ...visualizer, ...typography, visualizerTunings: collectVisualizerTunings(v as unknown as Record<string, unknown>),
     visualizerMode: mode, theme: { light: metadata, dark: metadata }, desktopBackgroundEnabled: options.backgroundEnabled,
     desktopSettingsTransparency: useDesktopPanelSettingsStore.getState().settingsTransparency,
+    progressBarChorusMarker: usePlayerChromeSettingsStore.getState().progressBarChorusMarker,
     desktopScene: { id: useSceneSettingsStore.getState().sceneId, options: useSceneSettingsStore.getState().sceneOptions },
     useCoverColorBg: theme.useCoverColorBg, staticMode: theme.staticMode,
     showSubtitleTranslation: t.showSubtitleTranslation, subtitleContentMode: t.subtitleContentMode,
@@ -115,6 +117,7 @@ export function importDesktopVisualConfig(text: string, options: Options): Deskt
     if (typeof config.desktopSettingsTransparency === 'number' && Number.isFinite(config.desktopSettingsTransparency)) useDesktopPanelSettingsStore.getState().setSettingsTransparency(config.desktopSettingsTransparency);
     if (typeof config.useCoverColorBg === 'boolean') useThemeSettingsStore.getState().handleToggleCoverColorBg(config.useCoverColorBg);
     if (typeof config.staticMode === 'boolean') useThemeSettingsStore.getState().handleToggleStaticMode(config.staticMode);
+    if (typeof config.progressBarChorusMarker === 'boolean') usePlayerChromeSettingsStore.getState().handleToggleProgressBarChorusMarker(config.progressBarChorusMarker);
     // Scenes belong to this desktop backup; upstream OBS configurations do not carry them.
     if (object(config.desktopScene)) {
       const scene = useSceneSettingsStore.getState();

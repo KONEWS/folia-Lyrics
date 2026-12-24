@@ -140,8 +140,8 @@ describe('desktop settings search', () => {
   });
 
   it('scopes repeated beat strengths to their offered effect and leaves retired effects out', () => {
-    const strengths = index.filter(entry => entry.key.includes('.beat.') && entry.key.endsWith('.strength'));
-    expect(strengths.map(entry => entry.context).sort()).toEqual(VISUALIZER_REGISTRY.flatMap(entry => offeredBeatEffects(entry.beatEffects).map(effect => translate(effect.nameKey))).sort());
+    const strengths = index.filter(entry => entry.key.includes('.beat.') && /\.strength(?:\.\w+)?$/.test(entry.key));
+    expect(strengths.map(entry => entry.context).sort()).toEqual(VISUALIZER_REGISTRY.flatMap(entry => offeredBeatEffects(entry.beatEffects).flatMap(effect => Array(effect.parts?.length || 1).fill(translate(effect.nameKey)))).sort());
     expect(searchDesktopSettings(index, '随拍推镜 强度')).toEqual([expect.objectContaining({ mode: 'hanabi', context: translate('options.beatEffect_hanabiBeatPulse'), fallback: translate('options.beatEffect_hanabiBeatPulse') })]);
     expect(searchDesktopSettings(index, '齿轮随拍')).toEqual([]);
     expect(searchDesktopSettings(index, '潮汐脉动')).toEqual([]);

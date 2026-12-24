@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
-import { desktopSelect, selectDesktopOption } from './desktop-select.mjs';
 import { visualDialog, backgroundDialog, visualFrame, emitVisual, openVisualSettings, closeVisualSettings,
   openBackgroundSettings, closeBackgroundSettings, readVisual, waitVisual, dragVisualRange, reloadVisualSong } from './desktop-visual-fixture.mjs';
 import { verifyColdSettingsOpen, verifySettingsSurfaceParity } from './desktop-settings-surface-checks.mjs';
@@ -16,7 +15,7 @@ export async function verifyBackgroundTopbar(page, song, output) {
       highContrast: document.querySelector('.desktop-lyrics').classList.contains('high-contrast') } }));
   const packet = { key: song.key, title: song.title, artist: song.artist, cover: '', source: '独立背景设置验证', format: 'lrc',
     content: '[00:01.000]保留原版歌词画面\n[00:33.000]背景设置直接打开\n[00:42.000]下一行歌词' };
-  const opener = () => page.getByRole('button', { name: '背景设置', exact: true });
+  const opener = () => page.locator('[data-background-settings-trigger]').and(page.getByRole('button', { name: '背景设置', exact: true }));
   // Each settings entry reflects only its own panel, including when switching directly between them.
   const activeEntry = async active => {
     for (const [name, button] of [['background', opener()], ['main', page.locator('[data-settings-trigger]')]]) {
@@ -36,17 +35,17 @@ export async function verifyBackgroundTopbar(page, song, output) {
       await Promise.allSettled(element.getAnimations({ subtree: true })
         .filter(animation => Number.isFinite(animation.effect?.getComputedTiming().endTime)).map(animation => animation.finished));
     });
-    const content = backgroundDialog(page).locator('[data-visual-section="background"]');
+    const content = backgroundDialog(page).locator('aside > .st-scroll');
     await content.evaluate(element => { element.scrollTop = 0; }); await visualFrame(page);
     const initial = await backgroundDialog(page).evaluate(element => {
-      const heading = element.querySelector('.desktop-visual-heading'), close = heading.querySelector('button');
-      const content = element.querySelector('[data-visual-section="background"]');
-      const card = content.querySelector('.desktop-visual-card'), rect = close.getBoundingClientRect();
+      const heading = element.querySelector('header'), close = heading.querySelector('button');
+      const content = element.querySelector('aside > .st-scroll');
+      const card = content.querySelector('[data-visual-section="background"]'), rect = close.getBoundingClientRect();
       return { bounds: element.getBoundingClientRect().toJSON(), heading: heading.getBoundingClientRect().toJSON(), close: rect.toJSON(),
         content: content.getBoundingClientRect().toJSON(), card: card.getBoundingClientRect().toJSON(),
         scrollHeight: content.scrollHeight, clientHeight: content.clientHeight, width: innerWidth, height: innerHeight,
         closeHit: close.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)),
-        overflow: content.scrollWidth > content.clientWidth, role: content.getAttribute('role'), labelledBy: content.getAttribute('aria-labelledby') };
+        overflow: content.scrollWidth > content.clientWidth, role: element.getAttribute('role'), labelledBy: element.getAttribute('aria-labelledby') };
     });
     assert(initial.bounds.x >= 0 && initial.bounds.y >= 0 && initial.bounds.right <= initial.width && initial.bounds.bottom <= initial.height,
       `${context}: dialog stays inside the window`);
@@ -54,16 +53,16 @@ export async function verifyBackgroundTopbar(page, song, output) {
     assert(initial.card.left >= initial.content.left && initial.card.right <= initial.content.right,
       `${context}: original controls fit their content width`);
     assert.equal(initial.overflow, false, `${context}: the compact panel must not require horizontal scrolling`);
-    assert.equal(initial.role, 'region'); assert(initial.labelledBy);
+    assert.equal(initial.role, 'dialog'); assert(initial.labelledBy);
     await content.evaluate(element => { element.scrollTop = element.scrollHeight; }); await visualFrame(page);
-    const scrolled = await backgroundDialog(page).locator('.desktop-visual-heading').boundingBox(); assert(scrolled);
+    const scrolled = await backgroundDialog(page).locator('header').boundingBox(); assert(scrolled);
     assert(Math.abs(scrolled.y - initial.heading.y) <= 0.75, `${context}: scrolling content must not move the heading or its close button`);
-    assert(await backgroundDialog(page).getByRole('button', { name: '关闭背景设置', exact: true }).isVisible());
+    assert(await backgroundDialog(page).getByRole('button', { name: '返回', exact: true }).isVisible());
     await content.evaluate(element => { element.scrollTop = 0; }); await visualFrame(page);
     samples.push({ context, geometry: initial }); await page.screenshot({ path: `${output}/background-topbar-${context}.png` });
   };
   const configText = async format => {
-    const details = backgroundDialog(page).locator('[data-visual-config]');
+    const details = (await openVisualSettings(page, 'global')).locator('[data-visual-config]');
     if (await details.getAttribute('open') === null) await details.locator('summary').click();
     await details.getByRole('button', { name: format === 'json' ? '复制 JSON' : '复制配置短码', exact: true }).click();
     await page.waitForFunction(format => {
@@ -73,7 +72,7 @@ export async function verifyBackgroundTopbar(page, song, output) {
     return details.getByRole('textbox', { name: '视觉配置内容', exact: true }).inputValue();
   };
   const applyConfig = async text => {
-    const details = backgroundDialog(page).locator('[data-visual-config]');
+    const details = (await openVisualSettings(page, 'global')).locator('[data-visual-config]');
     if (await details.getAttribute('open') === null) await details.locator('summary').click();
     await details.getByRole('textbox', { name: '视觉配置内容', exact: true }).fill(text);
     await details.getByRole('button', { name: '应用配置', exact: true }).click();
@@ -96,35 +95,28 @@ export async function verifyBackgroundTopbar(page, song, output) {
     assert.equal(await opener().count(), 1); assert(await opener().isVisible()); assert.equal(await opener().getAttribute('aria-expanded'), 'false');
     assert.equal(await opener().locator('.lucide-wallpaper').count(), 1);
     await opener().locator('svg').click(); await backgroundDialog(page).waitFor();
-    assert.equal(await opener().getAttribute('aria-expanded'), 'true'); assert.equal(await visualDialog(page).count(), 0);
+    assert.equal(await visualDialog(page).count(), 1);
     await activeEntry('background');
-    assert.equal(await backgroundDialog(page).getByRole('tablist').count(), 0); await geometry('window');
-    await closeBackgroundSettings(page); await focusedOpener();
-    await activeEntry(null);
+    assert.equal(await backgroundDialog(page).getByRole('tab', { name: '背景', exact: true, selected: true }).count(), 1);
+    await geometry('window'); await closeBackgroundSettings(page); await focusedOpener(); await activeEntry(null);
     await openVisualSettings(page, 'common');
-    assert.deepEqual(await visualDialog(page).getByRole('tab').allTextContents(), ['通用', '歌词动画', '字幕']);
-    assert.equal(await visualDialog(page).getByRole('tab', { name: '背景', exact: true }).count(), 0);
+    assert.deepEqual(await visualDialog(page).getByRole('tab').allTextContents(), ['歌词动画', '背景', '字体', '字幕', '全局']);
     await activeEntry(null); await closeVisualSettings(page);
-    checks.push('one permanent topbar Wallpaper button opens a standalone labelled background region; more visual settings retain only the common, lyric-animation and subtitle tabs');
+    checks.push('the topbar Wallpaper button enters the background tab in the same five-tab studio as the style menu');
 
     stage = 'independent-entry-state';
     for (const [width, height] of [[1280, 800], [450, 300]]) {
       await page.setViewportSize({ width, height });
-      await openBackgroundSettings(page); await activeEntry('background');
-      await page.locator('[data-settings-trigger]').click(); await page.locator('.desktop-main-settings').waitFor();
-      assert.equal(await backgroundDialog(page).count(), 0); await activeEntry('main');
-      assert(await page.locator('[data-settings-trigger]').evaluate(element => element === document.activeElement), 'switching panels keeps focus on the clicked main settings entry');
-      await page.keyboard.press('Escape'); await page.locator('.desktop-main-settings').waitFor({ state: 'detached' }); await activeEntry(null);
-      assert(await page.locator('[data-settings-trigger]').evaluate(element => element === document.activeElement), 'switching from background keeps the main entry as the main panel return focus');
       await page.locator('[data-settings-trigger]').click(); await page.locator('.desktop-main-settings').waitFor(); await activeEntry('main');
       await opener().click(); await backgroundDialog(page).waitFor();
       assert.equal(await page.locator('.desktop-main-settings').count(), 0); await activeEntry('background');
-      await opener().click(); await backgroundDialog(page).waitFor({ state: 'detached' }); await activeEntry(null);
+      await page.keyboard.press('Escape'); await backgroundDialog(page).waitFor({ state: 'detached' }); await activeEntry(null);
       await focusedOpener();
       await page.locator('[data-settings-trigger]').click(); await page.locator('.desktop-main-settings').waitFor(); await activeEntry('main');
-      await page.locator('[data-settings-trigger]').click(); await page.locator('.desktop-main-settings').waitFor({ state: 'detached' }); await activeEntry(null);
+      await page.keyboard.press('Escape'); await page.locator('.desktop-main-settings').waitFor({ state: 'detached' }); await activeEntry(null);
+      assert(await page.locator('[data-settings-trigger]').evaluate(element => element === document.activeElement));
     }
-    checks.push('wide and narrow windows highlight only the open settings entry; main/background switch in one click and repeat clicks close the matching panel');
+    checks.push('wide and narrow windows highlight the open entry, switch from main settings to the modal studio and restore each entry focus on Escape');
 
     stage = 'shared-settings-surfaces'; await verifySettingsSurfaceParity(page, output, checks, samples);
 
@@ -153,16 +145,33 @@ export async function verifyBackgroundTopbar(page, song, output) {
     await page.setViewportSize({ width: 1280, height: 800 }); await windowState();
     const section = await openBackgroundSettings(page), enabled = section.getByRole('switch', { name: '启用原版歌词背景', exact: true });
     assert.equal(await enabled.getAttribute('aria-checked'), 'false'); await enabled.click(); await waitVisual(page, { 'background.transparent': false });
-    for (const mode of ['common', 'latent', 'monet', 'nomand', 'sora', 'url']) {
-      await selectDesktopOption(page, '背景类型', { value: mode }); await waitVisual(page, { 'background.mode': mode });
+    const chooseBackground = mode => section.getByRole('radiogroup', { name: '背景类型', exact: true })
+      .locator(`[role="radio"][data-value="${mode}"]`).click();
+    for (const mode of ['common', 'latent', 'monet', 'nomand', 'sora']) {
+      await chooseBackground(mode); await waitVisual(page, { 'background.mode': mode });
       const card = section.locator(`[data-background-settings="${mode}"]`); await card.waitFor();
       assert(await card.locator('input,button').count() > 0); assert.equal(await page.locator('audio,video').count(), 0);
       samples.push({ context: 'background-card', mode, controls: await card.locator('input,button').count() });
     }
-    checks.push('the independent background page mounts all six original registry cards, applies each genuine mode to the renderer and keeps the lyric-only application free of media elements');
+    checks.push('the studio background tab mounts all five desktop registry cards, applies each genuine mode to the renderer and keeps the lyric-only application free of media elements');
+
+    stage = 'ascii-background';
+    const cover = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="320" height="240" fill="#102035"/><circle cx="160" cy="120" r="81" fill="#EDB170"/></svg>');
+    await emitVisual(page, 'session', { ...song, playing: false, position: 36, cover });
+    await chooseBackground('nomand');
+    const effects = section.locator('[data-background-settings="nomand"]');
+    await effects.getByRole('radio', { name: '字符画', exact: true }).click();
+    await waitVisual(page, { 'background.nomand.tuning.effect': 'ascii' });
+    await effects.getByRole('slider', { name: '字符尺寸', exact: true }).waitFor();
+    await page.waitForFunction(() => [...document.querySelectorAll('.desktop-stage canvas')].some(canvas =>
+      canvas.style.imageRendering === 'pixelated' && canvas.parentElement.style.opacity === '1' && canvas.width > 0 && canvas.height > 0));
+    await closeBackgroundSettings(page);
+    await page.screenshot({ path: `${output}/background-ascii.png` });
+    await openBackgroundSettings(page);
+    checks.push('the local cover renders through the Nomand ASCII WebGL layer and exposes glyph controls without starting media');
 
     stage = 'draft-and-transparency';
-    await selectDesktopOption(page, '背景类型', { value: 'common' }); await waitVisual(page, { 'background.mode': 'common' });
+    await chooseBackground('common'); await waitVisual(page, { 'background.mode': 'common' });
     const common = section.locator('[data-background-settings="common"]');
     const coverColor = common.getByRole('switch', { name: '添加封面色彩', exact: true });
     if (await coverColor.getAttribute('aria-checked') !== 'true') await coverColor.click();
@@ -180,7 +189,7 @@ export async function verifyBackgroundTopbar(page, song, output) {
 
     stage = 'configuration-roundtrip';
     const json = await configText('json'), code = await configText('code'), exported = JSON.parse(json);
-    assert.equal(exported.desktopBackgroundEnabled, true); assert.equal(exported.visualizerBackgroundMode, 'common'); assert.equal(exported.backgroundOpacity, opacity);
+    assert.equal(exported.nomandBackgroundTuning.effect, 'ascii'); assert.equal(exported.desktopBackgroundEnabled, true); assert.equal(exported.visualizerBackgroundMode, 'common'); assert.equal(exported.backgroundOpacity, opacity);
     for (const [format, text] of [['JSON', json], ['original-shortcode', code]]) {
       await applyConfig(JSON.stringify({ ...exported, desktopBackgroundEnabled: false, backgroundOpacity: 0.1 }));
       await waitVisual(page, { 'background.transparent': true, 'background.common.opacity': 0.1 });
@@ -203,12 +212,12 @@ export async function verifyBackgroundTopbar(page, song, output) {
     for (const key of ['Tab', 'Shift+Tab']) for (let index = 0; index <= controls; index++) {
       await page.keyboard.press(key); assert(await backgroundDialog(page).evaluate(element => element.contains(document.activeElement)), `${key}: focus stays within the independent background dialog`);
     }
-    await windowState(true); await desktopSelect(page, '背景类型').focus(); await page.keyboard.press('ArrowDown');
-    const dropdown = page.getByRole('listbox', { name: '背景类型', exact: true }); await dropdown.waitFor();
-    await page.keyboard.press('Escape'); await dropdown.waitFor({ state: 'detached' }); assert(await backgroundDialog(page).isVisible());
+    await windowState(true);
+    const selected = backgroundDialog(page).getByRole('radiogroup', { name: '背景类型', exact: true }).getByRole('radio', { checked: true });
+    await selected.focus(); assert.equal(await selected.getAttribute('data-value'), 'common');
     await page.keyboard.press('Escape'); await backgroundDialog(page).waitFor({ state: 'detached' }); await focusedOpener();
     assert.equal(await page.locator('.native-fullscreen').count(), 1);
-    checks.push('Tab and Shift+Tab remain inside the background dialog; Escape closes its dropdown before the dialog, returns focus to the permanent background button and preserves native fullscreen');
+    checks.push('Tab and Shift+Tab remain inside the studio; Escape on the current background returns focus to the permanent topbar button in fullscreen');
     await writeFile(`${output}/background-topbar-results.json`, JSON.stringify({ checks, samples }, null, 2));
     console.log(`PASS independent topbar background: ${checks.length} checks`); return checks;
   } catch (error) {

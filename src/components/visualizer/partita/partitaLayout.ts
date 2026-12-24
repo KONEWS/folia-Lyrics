@@ -4,7 +4,7 @@ import { buildDisplayWordsFromLayoutUnits, buildPostLyricLayoutUnits, type Lyric
 import { getWordSegmentationKey } from '../../../utils/lyrics/wordSegmentation';
 import { type VisualizerPreheatWindow } from '../runtime';
 import { resolveWordColor } from '../wordColoring';
-import { rememberBounded } from '../textMeasureCache';
+import { rememberBounded } from '../../../utils/textMeasureCache';
 
 // src/components/visualizer/partita/partitaLayout.ts
 // 云阶的分栏布局：把当前行切成 chunk 排进若干列，算出每个词的偏移 / 旋转 / 缩放，并按 key 缓存。
@@ -196,8 +196,9 @@ const buildSequentialColumns = (line: Line, theme: Theme, windowHeight: number, 
         const displayWords = buildDisplayWordsFromLayoutUnits(chunkUnits);
         if (chunkWords.length === 0) return;
 
-        const mergedTextForConfig = chunkWords.map(w => w.text.trim()).join('');
-        const graphemeCount = splitGraphemes(mergedTextForConfig.replace(/\s+/g, '')).length;
+        const graphemeCount = isChaotic
+            ? splitGraphemes(chunkWords.map(w => w.text.trim()).join('').replace(/\s+/g, '')).length
+            : 0;
         const rowBias = rowIndex - (actualRowCount - 1) / 2;
 
         const isStaggeredLeft = rowIndex % 2 === 0;
@@ -274,20 +275,33 @@ export const buildPartitaLayoutCacheKey = (
     ].join('|');
 };
 
-export const getOrBuildPartitaLayout = (
-    cache: Map<string, PartitaSequentialLayout>,
-    line: Line,
-    theme: Theme,
-    windowHeight: number,
-    tuning: PartitaTuning
-): PartitaSequentialLayout => {
-    const cacheKey = buildPartitaLayoutCacheKey(line, theme, windowHeight, tuning);
-    const cached = cache.get(cacheKey);
-    if (cached) {
-        // Layout cache matters here because rebuilding columns on every frame would be pointless and expensive.
-        return cached;
-    }
+export class PartitaLayoutCache {
+    private readonly layouts = new Map<string, PartitaSequentialLayout>();
+    private lastRequest?: {
+        line: Line;
+        theme: Theme;
+        windowHeight: number;
+        tuning: PartitaTuning;
+        layout: PartitaSequentialLayout;
+    };
 
-    const layout = buildSequentialColumns(line, theme, windowHeight, tuning);
-    return rememberBounded(cache, cacheKey, layout, PARTITA_LAYOUT_CACHE_LIMIT);
-};
+    getOrBuild(line: Line, theme: Theme, windowHeight: number, tuning: PartitaTuning): PartitaSequentialLayout {
+        const last = this.lastRequest;
+        // The renderer's inputs are replaced when they change. During the preheat window,
+        // time updates keep asking for the same layout, so even rebuilding its key is redundant.
+        if (last?.line === line && last.theme === theme && last.windowHeight === windowHeight && last.tuning === tuning) {
+            return last.layout;
+        }
+
+        const cacheKey = buildPartitaLayoutCacheKey(line, theme, windowHeight, tuning);
+        // Layout cache matters here because rebuilding columns on every frame would be pointless and expensive.
+        const layout = this.layouts.get(cacheKey) ?? rememberBounded(
+            this.layouts,
+            cacheKey,
+            buildSequentialColumns(line, theme, windowHeight, tuning),
+            PARTITA_LAYOUT_CACHE_LIMIT,
+        );
+        this.lastRequest = { line, theme, windowHeight, tuning, layout };
+        return layout;
+    }
+}

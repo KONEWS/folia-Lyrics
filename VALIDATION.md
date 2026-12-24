@@ -2,6 +2,26 @@
 
 以下章节记录每次验证完成时的状态。本轮生成的截图、运行日志和本机校验明细保留在本地；GitHub 提交可重跑的测试与本页结论。
 
+## 0.5.8 发布前验证（2026-12-24）
+
+从桌面分支 `683263bd0` 选择性同步至 Folia `20381e2ad`。适用范围和模型授权核对见[上游同步记录](docs/UPSTREAM-SYNC.md)。验证环境为 Windows x64、Node.js 24.21.0、.NET SDK 10.0.404，应用版本与文档均为 0.5.8。
+
+| 范围 | 结果 |
+| --- | --- |
+| 静态检查 | `npm run typecheck`、`npm run typecheck:desktop`、`npm run check:desktop-version`、`npm run codemap:check` 和 `git diff --check` 通过。 |
+| Vitest | `npm run test:unit -- --maxWorkers=3` 通过 2,983 项，跳过 4 项。其中桌面子集单独运行通过 432 项，跳过 3 项。三项依赖歌词平台响应样本。绘光间距报告默认跳过，另设 `LUMIERE_CLEARANCE_OUT` 运行成功。 |
+| 原生歌词、存储和消息 | `test/lyric-performance` 完整离线检查通过 248 项，覆盖模拟流式结果、同分排序、2 万条记录查找和 UTF-16 大文件。`test/persistence-smoke` 通过 47 项，包括合成 ID3 SYLT 标签的序列化与重读、毫秒时间轴、换行、优先级和字节上限。`test/transport-smoke` 通过 167 项。 |
+| 视频和 WebView2 | `test/video-layer-smoke` 通过 27 项。`test/video-layer-webview` 使用生成的无声视频，在本机 WebView2 上通过 25 项，含外部请求拦截、文件访问限制、静音播放和暂停。 |
+| 窗口与外部播放器接口 | 窗口位置 29 项、诊断 13 项、关闭 33 项、播放器绑定 154 项、启动前置 51 项、托盘 56 项、背景状态 64 项、视口布局 13 项通过。以上 13 组原生检查合计 927 项。 |
+| 设置与歌词交互 | 设置搜索通过 99 项检查，采集 111 个目标与布局样本。设置导航 6 项、随机与快捷设置 3 组、候选折叠 6 项和歌词内容检查 8 项通过。 |
+| 切歌 | `test/verify-desktop-switching.mjs` 连续三次各通过 12 项。慢解析和延迟字体用浏览器时钟控制时间，切换后第 199 毫秒保留且冻结旧画面，第 200 毫秒释放一次。真实 Worker 回调与 React 提交独立等待，快速切歌仍丢弃旧结果。 |
+
+**模型范围**　仅包含 Beat This! 和 htdemucs 两份音频模型，总计 132,940,447 字节。移除新增的笔顺模型、推理实现、缓存和设置。曾用旧构建目录实测打包脚本会拒绝多余模型，随后在模型缓存仍有旧文件的情况下重新构建，确认不会复制清单外的权重。雾笺保留独立的 AnimCJK 数据与许可，覆盖 11,048 个单字键。
+
+**资源包**　`npm run build:desktop` 和 `node tools/package-web.mjs` 通过。Vite 提示部分压缩后的代码块超过 500 kB。逐个对照了 274 个构建文件和资源包内的对应内容，并核验了字体、第三方许可和两份模型的长度及摘要。资源包共 290 项，SHA-256 为 `58974C02701EDE6C60CFF3D64B03150C7C30DA1E10E741785FDF9028D73D9CB7`。`dotnet build native/FoliaLyrics.csproj -c Release -p:NuGetAudit=false` 通过，0 个警告、0 个错误。
+
+**验证边界**　浏览器使用隔离的本机 Chrome 与模拟宿主消息。未连接用户的实际播放器或 GSMTC 会话，未读取用户歌曲，也未向歌词平台发送实网请求。
+
 ## GitHub 正式发布 0.5.7（2026-11-17）
 
 - 按用户要求将版本增加 0.0.1 并公开发布 [desktop-v0.5.7](https://github.com/KONEWS/folia-Lyrics/releases/tag/desktop-v0.5.7)，已核验为正式最新版（Latest），不是草稿或预发布。此前发布继续保留。

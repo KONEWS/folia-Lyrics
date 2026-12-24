@@ -1,6 +1,6 @@
 # services/analysis
 
-曲目分析的公共底层。automix（`../automix/`）和节拍效果（`../beatFx/`，智能动感模式）都从这里读，beatFx 不依赖 automix。
+Windows 桌面端的分析入口为 `src/desktopLyrics/visualFeatures/beat/desktopBeatAnalysis.ts`。智能动感通过 WebGPU Worker 分析用户选择的本地音频。下表中的 automix 和其他宿主路径只说明上游设计。
 
 原 automix 下的纯计算 `signalAnalysis`、`uiYield`、`analysisOffThread` 已移入此目录；worker 只计算本地音频的梅尔频谱，不再进行在线音频读取或自动混音。
 
@@ -25,6 +25,7 @@
 
 约定：
 
-- 存结果的调用方用 `getPlaybackAnalysisTarget` 一次取出 key 和 representation，读字节用同一个 representation，避免转码中途注册导致结果存错 key。
-- 节拍效果和 automix 都用 final0、共用存盘结果；节拍效果只走 GPU，automix 可以退到 CPU。多个调用方同时要同一首歌时，`beatGrid.ts` 合并成一次推理；只有 GPU 跑空、而调用方允许 CPU 时才会再跑一次。
-- 两个模型文件都不进 git，也不是用户下载项：`shared/modelManifest.json` 按 sha256 固定，打包时由 `build/fetchModels.mjs`（`build/beforePack.cjs` 调用，开发时 `npm run models:fetch`）放进 `models/`，已在且校验通过就不再下载，再经 extraResources 进安装包的 `resources/models`。
+- `desktopAnalysisModels.ts` 安装桌面模型读取器。启动时只对 Beat This! 和 htdemucs 做本地 HEAD 检查。读取时核对长度及 SHA-256。
+- `shared/modelManifest.json` 固定模型摘要。构建时 `npm run models:fetch` 准备资源，`tools/desktopAnalysisModels.mjs` 校验并复制到 `dist-desktop/analysis-models/`。模型不进 Git。
+- `trackStemRun.ts` 在一次解码和分段处理里服务鼓点与人声两个读取者。任务释放后不再传入新分段，已完整读完的最后一段可以正常结束。
+- `tools/package-web.mjs` 在写入资源包前检查实际条目，遇到清单外的模型、缺失文件或摘要不符会停止。

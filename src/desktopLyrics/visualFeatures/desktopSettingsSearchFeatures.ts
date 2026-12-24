@@ -18,6 +18,7 @@ export function buildDesktopFeatureSearchEntries(labelFor: (key: string) => stri
         return entry;
     };
     add('common', 'options.uploadCustomFont', ['上传字体', '字体文件', 'upload font', 'woff', 'woff2', 'ttf', 'otf'], 'options.chooseSystemFont');
+    add('global', 'options.progressBarChorusMarker', ['副歌', '副歌起点', '进度条', 'chorus marker', 'progress bar']);
     for (const key of ['lyricRenderScale', 'lyricAntialias']) add('common', `options.${key}`, ['画质', '分辨率', '抗锯齿', 'render quality', 'antialias']);
     for (const key of ['subtitleOverlayRows', 'subtitleOverlayRow1', 'subtitleOverlayRow2', 'subtitleOverlayRow3', 'subtitleOverlayUpcomingFallback']) add('subtitle', `options.${key}`, ['字幕', '字幕行数', 'subtitle rows']);
     for (const key of ['sceneSettings', 'scene', 'sceneQuality', 'sceneSeat']) {
@@ -48,8 +49,16 @@ export function buildDesktopFeatureSearchEntries(labelFor: (key: string) => stri
         const effectName = labelFor(effect.nameKey);
         const keywords = [...beatWords, '动感效果', 'beat effects', effectName];
         entries.push({ key: `visualizer.${mode}.beat.${effect.id}`, label: effectName, section: 'visualizer', mode, keywords, context: effectName });
-        entries.push({ key: `visualizer.${mode}.beat.${effect.id}.strength`, label: labelFor('options.beatEffectStrength'), section: 'visualizer', mode,
-            keywords, context: effectName, fallback: effectName });
+        // Multi-part effects have a control per part, not a single generic strength slider.
+        if (effect.parts?.length) {
+            for (const part of effect.parts) entries.push({
+                key: `visualizer.${mode}.beat.${effect.id}.strength.${part.key}`, label: labelFor(part.nameKey),
+                section: 'visualizer', mode, keywords, context: effectName, fallback: effectName,
+            });
+        } else {
+            entries.push({ key: `visualizer.${mode}.beat.${effect.id}.strength`, label: labelFor('options.beatEffectStrength'), section: 'visualizer', mode,
+                keywords, context: effectName, fallback: effectName });
+        }
     }
     return entries;
 }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { desktopSelect, openDesktopMenu, readDesktopOptions, selectDesktopOption, setDesktopCoverTheme } from './desktop-select.mjs';
+import { assertDynamicModes, desktopSelect, openDesktopMenu, readDesktopOptions, selectDesktopOption, setDesktopCoverTheme } from './desktop-select.mjs';
 import { verifyClosePreference } from './verify-close-preference.mjs';
 import { verifyStyleCapsule } from './verify-style-capsule.mjs';
 
@@ -44,7 +44,7 @@ export async function verifyGlassUi(page, song, output) {
     const diagnostics = () => page.evaluate(() => {
       const picker = document.querySelector('.topbar-mode-picker'), menu = document.querySelector('.desktop-top-menu');
       const anchor = picker?.getBoundingClientRect(), bounds = menu?.getBoundingClientRect();
-      const width = anchor && Math.min(anchor.width, innerWidth - 16);
+      const width = anchor && Math.min(Math.max(anchor.width, 160), innerWidth - 16);
       return { anchor: anchor?.toJSON(), bounds: bounds?.toJSON(),
         expected: anchor && { left: Math.max(8, Math.min(anchor.left, innerWidth - width - 8)), width },
         transform: menu && getComputedStyle(menu).transform, viewport: { width: innerWidth, height: innerHeight } };
@@ -54,7 +54,7 @@ export async function verifyGlassUi(page, song, output) {
         const picker = document.querySelector('.topbar-mode-picker'), menu = document.querySelector('.desktop-top-menu');
         if (!picker || !menu) return false;
         const anchor = picker.getBoundingClientRect(), bounds = menu.getBoundingClientRect();
-        const width = Math.min(anchor.width, innerWidth - 16), left = Math.max(8, Math.min(anchor.left, innerWidth - width - 8));
+        const width = Math.min(Math.max(anchor.width, 160), innerWidth - 16), left = Math.max(8, Math.min(anchor.left, innerWidth - width - 8));
         return getComputedStyle(menu).opacity === '1' && Math.abs(bounds.left - left) <= 0.75 && Math.abs(bounds.width - width) <= 0.75;
       }, undefined, { timeout: 5000 });
     } catch {
@@ -63,7 +63,7 @@ export async function verifyGlassUi(page, song, output) {
     const actual = await menu.boundingBox(), { anchor, expected } = await diagnostics();
     assert(actual && anchor && Math.abs(actual.x - expected.left) <= 0.75 && Math.abs(actual.width - expected.width) <= 0.75
       && Math.abs(actual.x + actual.width - expected.left - expected.width) <= 0.75,
-    `${context}: both style-menu edges must match the capsule: ${JSON.stringify(await diagnostics())}`);
+    `${context}: style menu must respect the capsule anchor and minimum width: ${JSON.stringify(await diagnostics())}`);
   };
   // Check the actual rendered label, including the longest names, rather than only its accessible name.
   const readableModeLabel = async (expected, context, control = mode) => {
@@ -150,7 +150,7 @@ export async function verifyGlassUi(page, song, output) {
   };
   await selectDesktopOption(page, '歌词样式', { label: '流光' });
   const choices = await readDesktopOptions(page, '歌词样式');
-  assert.equal(choices.filter(choice => choice.value !== '__random__').length, 14);
+  assertDynamicModes(choices);
   assert.equal(choices.filter(choice => choice.value === '__random__').length, 1); assert(!choices.some(choice => choice.value === 'still'));
   assert.equal(await page.locator('.topbar-mode-picker select, .control-panel select').count(), 0);
   await setCover('#dc5432');
@@ -173,7 +173,7 @@ export async function verifyGlassUi(page, song, output) {
   await topbarAlignment(menu, '1280x800 next-cover window');
   assert.notEqual(await style(menu, 'backgroundColor'), red, 'portaled menus must change color with the next cover');
   await page.screenshot({ path: `${output}/glass-menu-blue.png` }); await dismiss(menu);
-  checks.push('desktop selectors expose 14 dynamic styles plus random selection through accessible themed listboxes', 'nested menus inherit each cover theme and preserve selected-item indication');
+  checks.push('desktop selectors expose all registered dynamic styles plus random selection through accessible themed listboxes', 'nested menus inherit each cover theme and preserve selected-item indication');
   checks.push(...await verifyStyleCapsule(page, output));
 
   await openSettings();
@@ -423,7 +423,7 @@ export async function verifyGlassUi(page, song, output) {
     await page.screenshot({ path: `${output}/glass-player-menu-${width}x${height}.png` }); await dismiss(menu);
     await selectDesktopOption(page, '选择播放器', { value: originalSource }); await closeSettings();
     checks.push(`${width}x${height} style menus align with the complete capsule and scroll inside the viewport`,
-      `${width}x${height} all 14 style names and random selection remain complete in the trigger and selected menu option`, `${width}x${height} player menus support long labels and native selection without overflow`);
+      `${width}x${height} all dynamic style names and random selection remain complete in the trigger and selected menu option`, `${width}x${height} player menus support long labels and native selection without overflow`);
   }
   await page.setViewportSize({ width: 1280, height: 800 });
   menu = await menuFor('歌词样式');

@@ -2,6 +2,7 @@ import { Button, Group, Row, Toggle } from '../../components/modal/settings/kit'
 import { LYRIC_ANTIALIAS_LABEL_KEYS, lyricRenderScaleChoices } from '../../components/visualizer/renderQuality/LyricRenderQualityRows';
 import type { LyricAntialias, LyricRenderScale, Theme, VisualizerFrameRate } from '../../types';
 import { VISUALIZER_FRAME_RATE_OPTIONS } from '../../utils/frameRateLimiter';
+import { usePlayerChromeSettingsStore } from '../../stores/usePlayerChromeSettingsStore';
 import DesktopSelect from '../DesktopSelect';
 import DesktopSettingsTransparency from '../DesktopSettingsTransparency';
 import DesktopVisualConfigActions from '../DesktopVisualConfigActions';
@@ -15,6 +16,8 @@ const INTENSITIES: readonly Theme['animationIntensity'][] = ['calm', 'normal', '
 export default function DesktopStudioGlobalSettings({ model, mode, onMode, onSegmentation, canSegment = false }: Props) {
     const t = useVisualTranslation();
     const quality = model.visualizer.lyricRenderQuality;
+    const markChorus = usePlayerChromeSettingsStore(state => state.progressBarChorusMarker);
+    const toggleChorus = usePlayerChromeSettingsStore(state => state.handleToggleProgressBarChorusMarker);
     return <>
         <Group def={{ id: 'desktop-studio-global', titleKey: 'options.previewGlobalSettings' }}>
             <UnifiedVisualControlsContext.Provider value>
@@ -45,6 +48,9 @@ export default function DesktopStudioGlobalSettings({ model, mode, onMode, onSeg
             </Row>
             <Row label={t('desktopVisual.staticMode')}>
                 <Toggle checked={model.staticMode} onChange={model.setStaticMode}/>
+            </Row>
+            <Row label={t('options.progressBarChorusMarker')} hint={t('options.progressBarChorusMarkerDesc')}>
+                <Toggle checked={markChorus} onChange={toggleChorus}/>
             </Row>
             <Row label={t('desktopVisual.segmentation')} hint={!canSegment ? t('desktopVisual.segmentationUnavailable') : undefined}>
                 <Button disabled={!canSegment || !onSegmentation} onClick={() => onSegmentation?.()}>{t('desktopVisual.segmentation')}</Button>

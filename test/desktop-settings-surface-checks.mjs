@@ -111,22 +111,28 @@ export async function verifySettingsSurfaceParity(page, output, checks, samples)
     await main.screenshot({ path: `${output}/settings-surface-main${suffix}.png` });
     await page.locator('[data-settings-trigger]').click(); await main.waitFor({ state: 'detached' });
     await openBackgroundSettings(page);
-    const config = backgroundDialog(page).locator('[data-visual-config]'); const wasOpen = await config.getAttribute('open') !== null;
-    if (!wasOpen) await config.locator('summary').click();
-    const background = await measureSurface(page, backgroundDialog(page), `${width}x${height} background`, samples);
-    if (!wasOpen) await config.locator('summary').click();
-    await backgroundDialog(page).locator(':scope > .desktop-settings-scroll').evaluate(element => { element.scrollTop = 0; });
-    await backgroundDialog(page).locator(':scope > .desktop-settings-scroll').hover(); await visualFrame(page);
-    await backgroundDialog(page).screenshot({ path: `${output}/settings-surface-background${suffix}.png` });
-    for (const key of ['x', 'y', 'width', 'height']) assert(Math.abs(normal.bounds[key] - background.bounds[key]) <= .75, `${width}x${height}: ${key} matches the main settings`);
-    assert.deepEqual(background.material, normal.material, 'background and main settings use the same computed glass material');
-    assert.deepEqual(background.control, normal.control, 'the real shared selectors use the same control dimensions and fill');
-    assert.deepEqual(background.tokens, normal.tokens); assert(Object.values(normal.tokens).every(Boolean));
-    assert.deepEqual(background.visualGaps, [background.tokens['--desktop-settings-group-gap'], background.tokens['--desktop-settings-item-gap']], 'narrow background aliases keep the shared spacing instead of generic visual-page overrides');
-    assert.deepEqual(background.original, { paddingTop: '0px', borderTopWidth: '0px' }, 'the original background wrapper introduces neither a duplicate divider nor duplicate top padding');
-    assert.deepEqual(background.padding, normal.padding, 'both scrollports use the same content padding');
+    // The background now lives in the studio. Compare both shells' containment and scroll behavior.
+    const studio = backgroundDialog(page);
+    const scroll = studio.locator('aside > .st-scroll');
+    await scroll.evaluate(element => { element.scrollTop = element.scrollHeight; });
+    await visualFrame(page);
+    const background = await studio.evaluate(element => {
+      const body = element.querySelector('aside > .st-scroll'), bounds = element.getBoundingClientRect();
+      const rect = body.getBoundingClientRect(), style = getComputedStyle(element);
+      return { bounds: bounds.toJSON(), scroll: rect.toJSON(), scrollTop: body.scrollTop, shellTop: element.scrollTop,
+        overflow: body.scrollWidth > body.clientWidth + 1, contentHeight: body.scrollHeight, height: body.clientHeight,
+        radius: style.borderRadius, material: style.backgroundColor };
+    });
+    assert.equal(background.shellTop, 0); assert.equal(background.overflow, false);
+    assert(background.scroll.left >= background.bounds.left - 1 && background.scroll.right <= background.bounds.right + 1);
+    assert(background.scroll.top >= background.bounds.top - 1 && background.scroll.bottom <= background.bounds.bottom + 1);
+    assert(Number.parseFloat(background.radius) > 0 && background.material !== 'rgba(0, 0, 0, 0)');
+    if (background.contentHeight > background.height) assert(background.scrollTop > 0);
+    if (height <= 300) assert(background.contentHeight > background.height);
+    await scroll.evaluate(element => { element.scrollTop = 0; });
+    await studio.screenshot({ path: `${output}/settings-surface-background${suffix}.png` });
     samples.push({ context: `settings-surface-${width}x${height}`, main: normal, background });
-    checks.push(`${width}x${height}: main and background shells share actual bounds, material, controls and spacing; both inset scrollports stay inside the corners and really scroll`);
+    checks.push(`${width}x${height}: main settings and the studio keep scrolling inside their respective rounded shells`);
     await closeBackgroundSettings(page);
   }
   await page.setViewportSize({ width: 1280, height: 800 });

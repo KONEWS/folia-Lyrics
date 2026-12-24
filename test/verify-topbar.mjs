@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readDesktopOptions, selectDesktopOption } from './desktop-select.mjs';
+import { assertDynamicModes, readDesktopOptions, selectDesktopOption } from './desktop-select.mjs';
 import { clickTopbarAction, topbarAction } from './desktop-topbar-actions.mjs';
 import { desktopSegmentationEntry, openDesktopSegmentation, expectDesktopSegmentationReturn } from './desktop-segmentation-actions.mjs';
 
@@ -48,7 +48,7 @@ export async function verifyTopbar(page, song, output) {
     'the cover and song are the first content at the left edge of the playback bar');
   const mode = page.getByRole('combobox', { name: '歌词样式', exact: true });
   const options = await readDesktopOptions(page, '歌词样式');
-  assert.equal(options.filter(option => option.value !== '__random__').length, 14);
+  assertDynamicModes(options);
   assert.equal(options.filter(option => option.value === '__random__').length, 1);
   assert(!options.some(option => option.value === 'still'));
   assert.equal(options.filter(option => option.label === '绘光').length, 1);
@@ -59,7 +59,7 @@ export async function verifyTopbar(page, song, output) {
   await selectDesktopOption(page, '歌词样式', { label: '流光' });
   await page.locator('.desktop-stage canvas').waitFor({ state: 'detached' });
   assert.equal(await mode.getAttribute('data-value'), 'classic');
-  checks.push('leftmost cover and song without a brand', '14 dynamic styles including Lumiere and Hanabi and excluding still, plus one random selection control', 'topbar style selection mounts original renderer and persists');
+  checks.push('leftmost cover and song without a brand', 'all dynamic styles including Lumiere, Hanabi and Tune and excluding still, plus one random selection control', 'topbar style selection mounts original renderer and persists');
 
   const translation = page.getByRole('button', { name: '显示译文', exact: true });
   const topmost = page.getByRole('button', { name: '窗口置顶', exact: true });

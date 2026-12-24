@@ -47,24 +47,32 @@ try {
     assert.equal(await page.evaluate(() => localStorage.getItem('random_visualizer_mode_per_song')), 'true');
     assert.equal(await desktopSelect(page, '歌词样式').getAttribute('data-value'), '__random__');
     await quick.getByRole('button', { name: '选择随机池', exact: true }).click();
-    const pool = page.locator('[data-desktop-random-controls]');
+    const studio = page.locator('[data-desktop-visual-studio]');
+    const pool = studio.getByRole('group', { name: '随机池', exact: true });
+    await pool.waitFor();
     const selected = pool.locator('[role="checkbox"][aria-checked="true"]');
-    assert.equal(await selected.count(), 2);
+    const values = () => selected.evaluateAll(items => items.map(item => item.dataset.value).sort());
+    assert.deepEqual(await values(), ['classic', 'partita'], 'old preferences are not enlarged by a new style');
+    const tune = pool.locator('[role="checkbox"][data-value="tune"]');
+    await tune.click();
+    assert.deepEqual(await values(), ['classic', 'partita', 'tune']);
+    await tune.click();
+    assert.deepEqual(await values(), ['classic', 'partita']);
     await selected.last().click();
     assert.equal(await selected.count(), 1);
     await selected.click();
     assert.equal(await selected.count(), 1);
-    assert(await pool.getByRole('button', { name: '从随机池里换一种', exact: true }).isDisabled());
+    assert(await studio.getByRole('button', { name: '从随机池里换一种', exact: true }).isDisabled());
     checks.push('reroll preserves random mode, and the pool retains at least one style');
     await closeVisualSettings(page);
 
     await selectDesktopOption(page, '歌词样式', { value: 'classic' });
     assert.equal(await page.evaluate(() => localStorage.getItem('random_visualizer_mode_per_song')), 'false');
     await page.getByRole('button', { name: '快捷参数', exact: true }).click();
-    const control = quick.locator('[data-desktop-style-quick-controls="classic"] button');
-    const previous = await control.getAttribute('aria-pressed');
+    const control = quick.getByRole('switch', { name: '逐字旋转', exact: true });
+    const previous = await control.getAttribute('aria-checked');
     await control.click();
-    assert.notEqual(await control.getAttribute('aria-pressed'), previous);
+    assert.notEqual(await control.getAttribute('aria-checked'), previous);
     const tuning = await page.evaluate(async () => {
         const { useVisualizerSettingsStore } = await import('/src/stores/useVisualizerSettingsStore.ts');
         return useVisualizerSettingsStore.getState().classicTuning.enableWordRotation;

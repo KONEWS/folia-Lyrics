@@ -69,10 +69,13 @@ export async function waitVisual(page, expected) {
 
 // Use genuine pointer input and keep the pointer held while the settings draft changes.
 export async function dragVisualRange(page, range, fraction, whileHeld) {
-  await range.scrollIntoViewIfNeeded();
+  await range.evaluate(input => input.scrollIntoView({ behavior: 'instant', block: 'center' }));
+  await range.hover();
   const bounds = await range.boundingBox(); assert(bounds && bounds.width > 20);
-  const y = bounds.y + bounds.height / 2;
-  await page.mouse.move(bounds.x + 8, y); await page.mouse.down();
+  const start = await range.evaluate(input => (input.valueAsNumber - Number(input.min)) / (Number(input.max) - Number(input.min)));
+  const x = bounds.x + 8 + (bounds.width - 16) * start, y = bounds.y + bounds.height / 2;
+  assert(await range.evaluate((input, { x, y }) => document.elementFromPoint(x, y) === input, { x, y }), 'the visible slider owns the pointer');
+  await page.mouse.move(x, y); await page.mouse.down();
   try {
     await page.mouse.move(bounds.x + 8 + (bounds.width - 16) * fraction, y, { steps: 8 });
     await visualFrame(page);

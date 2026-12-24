@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
-import { desktopSelect, openDesktopMenu, selectDesktopOption } from './desktop-select.mjs';
+import { assertDynamicModes, dynamicModes, desktopSelect, openDesktopMenu, selectDesktopOption } from './desktop-select.mjs';
 import { visualDialog, visualSurface, backgroundDialog, visualFrame, emitVisual, openVisualSettings, closeVisualSettings, readVisual, waitVisual,
   dragVisualRange, reloadVisualSong } from './desktop-visual-fixture.mjs';
 import { verifyDesktopVisualAssets } from './verify-desktop-visual-assets.mjs';
@@ -65,7 +65,7 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     await desktopSelect(page, '歌词样式').focus(); await page.keyboard.press('ArrowDown');
     const menu = page.locator('.desktop-top-menu'); await menu.waitFor();
     assert.equal(await menu.getAttribute('role'), 'group');
-    assert.equal(await menu.getByRole('listbox', { name: '歌词样式', exact: true }).getByRole('option').count(), 18);
+    assert.equal(await menu.getByRole('listbox', { name: '歌词样式', exact: true }).getByRole('option').count(), dynamicModes.length + 1);
     assert.equal(await menu.getByRole('option').filter({ hasText: '静止' }).count(), 0);
     const footer = menu.getByRole('button', { name: '更多设置', exact: false });
     assert.equal(await footer.getAttribute('role'), null); assert.equal(await footer.count(), 1);
@@ -83,8 +83,9 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     stage = 'registry-cards';
     const panel = await setTab('visualizer'), grid = styleShelf();
     const modes = await grid.locator('[role="radio"][data-value]:not([data-value="still"]):not([data-value="__random__"])').evaluateAll(elements => elements.map(element => ({ value: element.dataset.value, label: element.textContent.trim() })));
-    assert.equal(modes.length, 17); assert(!modes.some(mode => mode.value === 'still'));
+    assertDynamicModes(modes); assert(!modes.some(mode => mode.value === 'still'));
     assert.equal(modes.filter(mode => mode.value === 'metaphor' && mode.label === '隐喻').length, 1);
+    assert.equal(modes.filter(mode => mode.value === 'tune' && mode.label === '调谐').length, 1);
     assert.equal(await grid.locator('[role="radio"][data-value="still"]').count(), 1);
     let withPanel = 0, withoutPanel = 0;
     for (const mode of [...modes, { value: 'still', label: '静止' }]) {
@@ -105,13 +106,44 @@ export async function verifyDesktopVisualSettings(page, song, output) {
       await setTab('visualizer');
       samples.push({ context: 'registry-card', ...mode, dedicatedPanel: !none, canSegment });
     }
-    assert.equal(withPanel, 17); assert.equal(withoutPanel, 1);
+    assert.equal(withPanel, dynamicModes.length); assert.equal(withoutPanel, 1);
     assert.equal(await desktopSelect(page, '歌词样式').getAttribute('data-value'), 'still');
     await closeVisualSettings(page);
     const stillMenu = await openDesktopMenu(page, '歌词样式');
-    assert.equal(await stillMenu.getByRole('option').count(), 18); assert.equal(await stillMenu.locator('[data-value="still"]').count(), 0);
+    assert.equal(await stillMenu.getByRole('option').count(), dynamicModes.length + 1); assert.equal(await stillMenu.locator('[data-value="still"]').count(), 0);
     await page.keyboard.press('Escape'); await stillMenu.waitFor({ state: 'detached' });
     await setTab('visualizer');
+    await chooseStyle('nebbia');
+    const nebbia = panel.locator('[data-visualizer-settings="nebbia"]');
+    await nebbia.getByRole('button', { name: '雪夜街道', exact: true }).click();
+    await nebbia.getByRole('button', { name: '融雪', exact: true }).click();
+    await waitVisual(page, { 'visualizerTunings.nebbia.behind': 'snowNight', 'visualizerTunings.nebbia.glass': 'snow' });
+    await nebbia.getByRole('slider', { name: '雪地的亮度', exact: true }).waitFor();
+    await nebbia.getByRole('slider', { name: '地面积雪化得多快', exact: true }).waitFor();
+    // A disabled background intentionally leaves the glass translucent. Verify both actual WebGL targets.
+    const waitForGlass = transparent => page.waitForFunction(alpha => {
+      const canvas = document.querySelector('.desktop-stage [data-visualizer-style="nebbia"]:not([inert]) canvas');
+      return canvas && canvas.width && canvas.height && canvas.getContext('webgl2')?.getContextAttributes()?.alpha === alpha;
+    }, transparent);
+    const toggleBackground = async enabled => {
+      const background = await setTab('background');
+      const control = background.getByRole('switch', { name: '启用原版歌词背景', exact: true });
+      assert.equal(await control.getAttribute('aria-checked'), String(!enabled));
+      await control.click();
+      await waitVisual(page, { 'background.transparent': !enabled });
+      await waitForGlass(!enabled);
+    };
+    await waitForGlass(true);
+    await closeVisualSettings(page);
+    await page.locator('.desktop-stage [data-visualizer-style][inert]').waitFor({ state: 'detached' });
+    await page.screenshot({ path: `${output}/nebbia-snow-glass.png` });
+    await toggleBackground(true);
+    await closeVisualSettings(page);
+    await page.screenshot({ path: `${output}/nebbia-snow-night.png` });
+    await toggleBackground(false);
+    await setTab('visualizer');
+    await visualDialog(page).getByRole('button', { name: '默认', exact: true }).click();
+    checks.push('Nebbia renders snowy street and melting glass in opaque and transparent modes and restores background preferences');
     await chooseStyle('metaphor');
     const metaphorPanel = panel.locator('[data-visualizer-settings="metaphor"]');
     const metaphorBefore = (await readVisual(page)).visualizerTunings.metaphor;
@@ -131,8 +163,8 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     await waitVisual(page, { 'visualizerTunings.metaphor.cutPace': 1, 'visualizerTunings.metaphor.keywordColors': false });
     checks.push('Metaphor slider drafts preserve committed settings until release; its scalar, keyword-color switch and reset reach the renderer and original storage key');
     await chooseStyle('classic');
-    checks.push('all 17 upstream dynamic modes and separate still mode mount with their real 17 dedicated cards and one explicit no-card state');
-    console.log('PASS visual settings: 17 dynamic modes / separate still / 17 original cards');
+    checks.push('all upstream dynamic modes and separate still mode mount with their dedicated cards and one explicit no-card state');
+    console.log('PASS visual settings', { dynamicModes: dynamicModes.length, withPanel, withoutPanel });
     stage = 'monet-live-spectrum'; checks.push(...await verifyDesktopMonetAudio(page, output, samples));
     await setTab('visualizer'); await chooseStyle('classic');
 
@@ -283,11 +315,11 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     await importText(JSON.stringify({ ...clearFonts, visualizerMode: 'still' })); await waitVisual(page, { mode: 'still' });
     await closeVisualSettings(page);
     const staticMenu = await openDesktopMenu(page, '歌词样式');
-    assert.equal(await staticMenu.getByRole('option').count(), 18); assert.equal(await staticMenu.locator('[data-value="still"]').count(), 0);
+    assert.equal(await staticMenu.getByRole('option').count(), dynamicModes.length + 1); assert.equal(await staticMenu.locator('[data-value="still"]').count(), 0);
     await page.keyboard.press('Escape'); await staticMenu.waitFor({ state: 'detached' });
     await openVisualSettings(page, 'common');
     await importText(json); await waitVisual(page, { mode: 'classic', 'theme.fontFamily': 'Microsoft YaHei' }); await closeVisualSettings(page);
-    checks.push('false background, null system-font families and empty fallback stacks clear old values in JSON and shortcode; importing still preserves the separate static mode and the 17 dynamic styles plus random topbar option');
+    checks.push('false background, null system-font families and empty fallback stacks clear old values in JSON and shortcode; importing still preserves the separate static mode and the 18 dynamic styles plus random topbar option');
 
     stage = 'compact-dialog';
     await page.setViewportSize({ width: 450, height: 300 });
@@ -331,10 +363,10 @@ async function verifyStudio(page, output, checks) {
     const studio = page.locator('[data-desktop-visual-studio]');
     await studio.getByRole('dialog', { name: '歌词样式', exact: true }).waitFor();
     assert.deepEqual(await studio.getByRole('tab').allTextContents(), ['歌词动画', '背景', '字体', '字幕', '全局']);
-    assert.equal(await studio.getByRole('radiogroup', { name: '歌词样式', exact: true }).getByRole('radio').count(), 19);
+    assert.equal(await studio.getByRole('radiogroup', { name: '歌词样式', exact: true }).getByRole('radio').count(), dynamicModes.length + 2);
     assert.equal(await studio.getByRole('button', { name: '实时', exact: true }).getAttribute('aria-pressed'), 'true');
     const shelf = studio.locator('[data-style-shelf]');
-    assert.equal(await shelf.locator('img').count(), 18);
+    assert.equal(await shelf.locator('img').count(), dynamicModes.length + 1);
     await shelf.locator('img').first().hover();
     assert.equal(await shelf.locator('canvas,[data-picture]').count(), 0, 'static posters never mount live renderers');
     await studio.getByRole('radio', { name: '绘光', exact: true }).click();
@@ -344,7 +376,7 @@ async function verifyStudio(page, output, checks) {
     await studio.getByRole('button', { name: '默认', exact: true }).click();
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('lumiere_tuning') || '{}').lightIntensity === 1);
     await page.screenshot({ path: output + '/upstream-studio-wide.png' });
-    checks.push('the upstream studio owns the two-column preview, 19 style choices, five tabs, and saved style reset');
+    checks.push('the upstream studio owns the two-column preview, 20 style choices, five tabs, and saved style reset');
     await studio.getByRole('radio', { name: '流光', exact: true }).click();
     const clock = await page.evaluate(() => window.__foliaReadVisualizerProps().currentTime.get());
     await studio.getByRole('button', { name: '实时', exact: true }).click();

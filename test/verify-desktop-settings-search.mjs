@@ -45,7 +45,7 @@ try {
   await installDesktopBridgeMock(page); await installDesktopParserProbe(page);
   // The 8s default above is for in-page assertions; the first dev-server page load gets its own longer budget.
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
-  await page.waitForFunction(() => window.__foliaReadyAt !== null);
+  await page.waitForFunction(() => window.__foliaReadyAt !== null, null, { timeout: 60000 });
   const song = { key: 'test', title: '搜索验证歌曲', artist: '测试歌手', cover: '', source: '测试播放器', sessionId: 'search-session',
     position: 10, duration: 180, rate: 1, playing: false, hasTimeline: true, sources: [{ id: 'search-session', label: '测试播放器' }] };
   await emitVisual(page, 'session', song);
@@ -203,7 +203,7 @@ try {
     ['claddagh', 'claddaghRadiusScale'], ['cappella', 'cappellaAvatarSource'], ['tilt', 'tiltSplitProbability'],
     ['diorama', 'dioramaCameraSpeed'], ['pendolo', 'pendoloWheelCenterX'], ['monet', 'monetFontScale'],
     ['sonnet', 'sonnetTextureResolution'], ['tempera', 'temperaTextureResolution'], ['lumiere', 'lumiereLightIntensity'], ['hanabi', 'hanabiSparkAmount'],
-    ['machi', 'machiCameraSection'], ['nebbia', 'nebbiaStrokeWidth'], ['metaphor', 'metaphorCutPace'], ['still'],
+    ['machi', 'machiCameraSection'], ['nebbia', 'nebbiaStrokeWidth'], ['metaphor', 'metaphorCutPace'], ['tune', 'tuneKeywordColors'], ['still'],
   ];
   assert.deepEqual(modes.map(([mode]) => mode).sort(), builtins.styles.sort());
   for (const [mode, parameter] of modes) await attempt(`mode-${mode}`, async () => {
@@ -220,6 +220,14 @@ try {
     ['metaphor', ['metaphorCameraSection', 'metaphorInkSection', 'lyricRenderSection']],
   ]) for (const section of sections) await attempt(`section-${mode}-${section}`, () => landing(`visualizer.${mode}.options.${section}`, { mode, sectionHeading: true }));
   await attempt('metaphor-keyword-colors', () => landing('visualizer.metaphor.options.metaphorKeywordColors', { mode: 'metaphor', aria: '关键字着色' }));
+  await attempt('tune-scene', () => landing('visualizer.tune.options.tuneScene_snow', { mode: 'tune', text: '雪地' }));
+  await attempt('tune-character', () => landing('visualizer.tune.options.tuneName_kimi', { mode: 'tune', text: 'Kimi' }));
+  await attempt('tune-beat', () => landing('visualizer.tune.beat.tune.actorBeat.strength', { mode: 'tune', type: 'range', effect: 'tune.actorBeat' }));
+  await attempt('global-chorus-marker', () => landing('global.options.progressBarChorusMarker', { aria: '进度条副歌标记' }));
+  await attempt('nebbia-snow-strength', () => landing('visualizer.nebbia.beat.nebbia.snowRide.strength.snow', { mode: 'nebbia', type: 'range', effect: 'nebbia.snowRide', aria: '落雪强度' }));
+  await attempt('nebbia-snow-bump', () => landing('visualizer.nebbia.beat.nebbia.snowRide.strength.bump', { mode: 'nebbia', type: 'range', effect: 'nebbia.snowRide', aria: '颠簸强度' }));
+  await attempt('nebbia-snow', () => landing('visualizer.nebbia.options.nebbiaBehind_snowNight', { mode: 'nebbia', text: '雪夜街道' }));
+  await attempt('nebbia-hidden-snow', () => landing('visualizer.nebbia.options.nebbiaSnowGroundMelt', { mode: 'nebbia', hint: '窗外' }));
   await attempt('metaphor-beat-effect-strength', () => landing('visualizer.metaphor.beat.metaphor.annihilation.strength', { mode: 'metaphor', type: 'range', effect: 'metaphor.annihilation' }));
   await attempt('diorama-geometry-child-disclosure', async () => {
     const entry = entries.get('visualizer.diorama.options.dioramaGeometryRings');
@@ -260,6 +268,8 @@ try {
   await attempt('hidden-monet-custom-color', () => landing('background.monet.options.monetBackgroundWashCustomColor', { background: 'monet', hint: '水洗色彩' }));
   await attempt('hidden-monet-layout-offset', () => landing('background.monet.options.monetHalfPaneOffsetX', { background: 'monet', hint: '布局模式' }));
   await attempt('hidden-monet-drift-strength', () => landing('background.monet.options.monetBackgroundDriftStrength', { background: 'monet', hint: '缓慢漂移' }));
+  await attempt('nomand-ascii', () => landing('background.nomand.options.nomandBackgroundEffectAscii', { background: 'nomand', text: '字符画' }));
+  await attempt('hidden-nomand-ascii-motion', () => landing('background.nomand.options.nomandBackgroundAsciiMotion', { background: 'nomand', hint: '字符画' }));
   await attempt('latent-context-and-breadcrumb', async () => {
     await open(); await search().fill('基础速度');
     const dithering = results().locator('[data-search-key="background.latent.Dithering.latentBaseSpeed"]');

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { desktopSelect, selectDesktopOption } from './desktop-select.mjs';
+import { backgroundDialog, closeBackgroundSettings } from './desktop-visual-fixture.mjs';
 
 // test/verify-fullscreen-immersion.mjs — real mouse paths to fullscreen immersive controls and settings.
 const frame = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
@@ -119,10 +120,9 @@ export async function verifyFullscreenImmersion(page, song, output) {
 
       stage = `${context}-background-settings`; await enter(); await topEdge();
       await quiet(async () => {
-        await page.locator('[data-background-settings-trigger]').click(); await page.locator('.desktop-background-settings').waitFor();
+        await page.locator('[data-background-settings-trigger]').click(); await backgroundDialog(page).locator('[data-visual-section="background"]').waitFor();
         assert.equal(await page.locator('.native-fullscreen').count(), 1); assert.equal(await page.locator('.immersive').count(), 0);
-        await page.getByRole('button', { name: '关闭背景设置', exact: true }).click();
-        await page.locator('.desktop-background-settings').waitFor({ state: 'detached' });
+        await closeBackgroundSettings(page);
         assert(await page.locator('[data-background-settings-trigger]').evaluate(element => element === document.activeElement));
       }, `${context} background settings entry`);
       checks.push(`${context}: the revealed background button opens its original settings, retains native fullscreen and receives focus on close`);
@@ -132,10 +132,13 @@ export async function verifyFullscreenImmersion(page, song, output) {
     const trigger = desktopSelect(page, '歌词样式');
     await trigger.click(); const menu = page.locator('.desktop-top-menu'); await menu.waitFor();
     await page.waitForFunction(() => getComputedStyle(document.querySelector('.desktop-top-menu')).opacity === '1');
-    const anchor = await trigger.boundingBox(), option = await menu.getByRole('option').first().boundingBox(); assert(anchor && option);
+    // Opening centers the current style. The first option can be above the scroll viewport.
+    const selected = menu.getByRole('option', { selected: true });
+    const anchor = await trigger.boundingBox(), option = await selected.boundingBox(); assert(anchor && option);
+    await reachable(selected, 'menu-selected-option');
     await quiet(async () => {
       for (let step = 0; step <= 8; step++) {
-        await page.mouse.move(anchor.x + anchor.width / 2, anchor.y + anchor.height / 2
+        await page.mouse.move(anchor.x + anchor.width / 2 + (option.x + option.width / 2 - anchor.x - anchor.width / 2) * step / 8, anchor.y + anchor.height / 2
           + (option.y + option.height / 2 - anchor.y - anchor.height / 2) * step / 8);
         await frame(page); assert.equal(await trigger.getAttribute('aria-expanded'), 'true', `menu pointer path ${step}: selector stays open`);
         await revealed(true, false, `menu-pointer-path-${step}`);

@@ -4,6 +4,7 @@ import { exportDesktopVisualConfig, importDesktopVisualConfig } from '@/desktopL
 import { applyTypographyPatch } from '@/desktopLyrics/desktopVisualFields';
 import { useVisualizerSettingsStore } from '@/stores/useVisualizerSettingsStore';
 import { useTypographySettingsStore } from '@/stores/useTypographySettingsStore';
+import { usePlayerChromeSettingsStore } from '@/stores/usePlayerChromeSettingsStore';
 import { useThemeSettingsStore } from '@/stores/useThemeSettingsStore';
 import { useSceneSettingsStore } from '@/components/scenes/settings/useSceneSettingsStore';
 import { useDesktopPanelSettingsStore, DEFAULT_SETTINGS_TRANSPARENCY, DESKTOP_SETTINGS_TRANSPARENCY_KEY } from '@/stores/useDesktopPanelSettingsStore';
@@ -36,12 +37,41 @@ beforeEach(() => {
   useDesktopPanelSettingsStore.setState({ settingsTransparency: DEFAULT_SETTINGS_TRANSPARENCY });
 });
 afterEach(() => {
+  usePlayerChromeSettingsStore.setState({ progressBarChorusMarker: true });
   useSceneSettingsStore.setState({ sceneId: null, sceneOptions: {} });
   useVisualizerSettingsStore.setState(originalVisualizer); useTypographySettingsStore.setState(originalTypography); useThemeSettingsStore.setState(originalTheme);
   vi.unstubAllGlobals();
 });
 
 describe('desktop appearance codec', () => {
+  it.each(['json', 'code'] as const)('restores ASCII, snow, tune and marker controls through %s', format => {
+    const v = useVisualizerSettingsStore.getState();
+    const tune = { character: 'folia', scene: 'snow', keywordColors: false } as const;
+    const snow = { behind: 'snowNight', glass: 'snow', snowGroundMelt: 2, snowGroundLight: 0.8 } as const;
+    const ascii = { effect: 'ascii', asciiScale: 3, asciiMotion: 0.25, asciiInverted: true, asciiOriginalColors: false } as const;
+    const ride = { on: true, strength: 1, parts: { snow: 0, bump: 1.5 } };
+    v.handleSetTuneTuning(tune);
+    v.handleSetNebbiaTuning(snow);
+    v.handleSetNomandBackgroundTuning(ascii);
+    v.handleSetSmartBeat({ mode: 'cached', effects: { 'nebbia.snowRide': ride } });
+    usePlayerChromeSettingsStore.getState().handleToggleProgressBarChorusMarker(false);
+    const saved = exportDesktopVisualConfig(format, makeOptions(), 'tune');
+    useVisualizerSettingsStore.setState(originalVisualizer);
+    usePlayerChromeSettingsStore.setState({ progressBarChorusMarker: true });
+    expect(importDesktopVisualConfig(saved, makeOptions())).toEqual({ ok: true, mode: 'tune' });
+    const restored = useVisualizerSettingsStore.getState();
+    expect(restored.tuneTuning).toEqual(tune);
+    expect(restored.nebbiaTuning).toMatchObject(snow);
+    expect(restored.nomandBackgroundTuning).toMatchObject(ascii);
+    expect(restored.smartBeat.effects['nebbia.snowRide']).toEqual(ride);
+    expect(usePlayerChromeSettingsStore.getState().progressBarChorusMarker).toBe(false);
+    expect(storage.getItem('progress_bar_chorus_marker')).toBe('false');
+    for (const config of [{ lyricsFontStyle: 'sans' }, { progressBarChorusMarker: 'true' }]) {
+      importDesktopVisualConfig(encode(format, config), makeOptions());
+      expect(usePlayerChromeSettingsStore.getState().progressBarChorusMarker).toBe(false);
+    }
+  });
+
   it.each(['json', 'code'] as const)('restores built-in scene, seat and quality without accepting extensions through %s', format => {
     useSceneSettingsStore.getState().setSceneId('cinema');
     useSceneSettingsStore.getState().setSceneOptions('cinema', { quality: 'high', viewpoint: 'R7-12', values: { houseLights: true, curtainsOnPause: false } });

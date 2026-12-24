@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
+import { BUILTIN_VISUALIZER_MODES } from '../src/types/visualizerModes.ts';
 
 // test/desktop-select.mjs — interact with the production desktop glass selectors through their accessible roles.
+export const dynamicModes = BUILTIN_VISUALIZER_MODES.filter(mode => mode !== 'still').sort();
+export function assertDynamicModes(options) {
+  const actual = options.map(option => option.value).filter(value => value !== '__random__').sort();
+  assert.deepEqual(actual, dynamicModes, 'every registered dynamic mode must appear exactly once');
+}
+
 export const desktopSelect = (page, name) => page.getByRole('combobox', { name, exact: true });
 
 export async function openDesktopMenu(page, name) {

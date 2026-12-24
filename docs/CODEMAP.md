@@ -35,14 +35,15 @@
 | 256+ | `src/types.ts` |
 | 64+ | `src/components/visualizer/definition.ts` |
 | 32+ | `src/components/modal/settings/kit/index.ts` |
-| 32+ | `src/components/visualizer/colorMix.ts` |
 | 32+ | `src/components/visualizer/hanabi/types.ts` |
 | 32+ | `src/components/visualizer/machi/engine/materials.ts` |
 | 32+ | `src/components/visualizer/tuningDefinition.ts` |
 | 32+ | `src/components/visualizer/visualizerSeedHash.ts` |
 | 32+ | `src/desktopLyrics/bridge.ts` |
 | 32+ | `src/i18n/config.ts` |
+| 32+ | `src/services/beatFx/beatEffects.ts` |
 | 32+ | `src/stores/useVisualizerSettingsStore.ts` |
+| 32+ | `src/utils/colorMix.ts` |
 | 32+ | `src/utils/fontStacks.ts` |
 | 32+ | `src/utils/lyricRenderQuality.ts` |
 | 32+ | `src/utils/lyrics/graphemeTiming.ts` |
@@ -85,6 +86,7 @@
 - `src/components/visualizer/still/entry.tsx`
 - `src/components/visualizer/tempera/entry.tsx`
 - `src/components/visualizer/tilt/entry.tsx`
+- `src/components/visualizer/tune/entry.tsx`
 
 ### `src/components/visualizer/tuningRegistry.ts`
 
@@ -109,6 +111,7 @@
 - `src/components/visualizer/sonnet/tuning.ts`
 - `src/components/visualizer/tempera/tuning.ts`
 - `src/components/visualizer/tilt/tuning.ts`
+- `src/components/visualizer/tune/tuning.ts`
 
 ## 分层边界违规
 
