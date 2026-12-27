@@ -23,6 +23,15 @@ export async function openVisualSettings(page, section = 'visualizer') {
   const panel = visualDialog(page).locator(`[data-visual-section="${section}"]`);
   await panel.waitFor(); return panel;
 }
+
+// Hold just the second renderer while inspecting controls. The actual desktop stage and its settings stay live.
+export async function pauseVisualPreview(page) {
+  const studio = visualSurface(page);
+  const resume = studio.getByRole('button', { name: '继续预览', exact: true });
+  if (!await resume.count()) await studio.getByRole('button', { name: '暂停预览', exact: true }).click();
+  await resume.waitFor();
+}
+
 export async function closeVisualSettings(page) {
   if (await visualDialog(page).count()) {
     await visualDialog(page).getByRole('button', { name: '返回', exact: true }).click();
@@ -71,8 +80,9 @@ export async function waitVisual(page, expected) {
 export async function dragVisualRange(page, range, fraction, whileHeld) {
   // A just-enabled row may still be clipped by its unfolding group, even when the input has a full-size box.
   const thumb = await range.evaluate(async input => {
+    // A tab switch also slides both the section and the style card before the pointer can settle.
     for (let parent = input.parentElement; parent; parent = parent.parentElement) {
-      if (!parent.matches('.st-unfold')) continue;
+      if (!parent.matches('.st-unfold, .st-page-in')) continue;
       await Promise.allSettled(parent.getAnimations()
         .filter(animation => Number.isFinite(animation.effect?.getComputedTiming().endTime))
         .map(animation => animation.finished));
@@ -84,6 +94,7 @@ export async function dragVisualRange(page, range, fraction, whileHeld) {
   });
   // Let Playwright hit-test the actual thumb. Read the final drag coordinates together after scrolling settles.
   await range.hover({ position: thumb });
+  await visualFrame(page);
   const drag = await range.evaluate((input, { thumb, fraction }) => {
     const rect = input.getBoundingClientRect();
     const hit = document.elementFromPoint(rect.left + thumb.x, rect.top + thumb.y);

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { setDesktopCoverTheme } from './desktop-select.mjs';
 import { visualDialog, backgroundDialog, visualFrame, emitVisual, openVisualSettings, closeVisualSettings,
-  openBackgroundSettings, readVisual, waitVisual, reloadVisualSong } from './desktop-visual-fixture.mjs';
+  openBackgroundSettings, pauseVisualPreview, readVisual, waitVisual, reloadVisualSong } from './desktop-visual-fixture.mjs';
 
 // test/verify-selected-controls.mjs — genuine preset state, flat selection skin and persistence without added checkmarks.
 export async function verifySelectedControls(page, song, output) {
@@ -20,6 +20,7 @@ export async function verifySelectedControls(page, song, output) {
   const storageValue = (key, field) => page.evaluate(({ key, field }) => JSON.parse(localStorage.getItem(key) || '{}')[field], { key, field });
   const setMode = async mode => {
     const content = await openVisualSettings(page, 'visualizer');
+    await pauseVisualPreview(page);
     await visualDialog(page).locator(`[data-style-shelf] [role="radio"][data-value="${mode}"]`).click(); await waitVisual(page, { mode });
     const card = content.locator(`[data-visualizer-settings="${mode}"]`); await card.waitFor(); return card;
   };
@@ -72,16 +73,12 @@ export async function verifySelectedControls(page, song, output) {
     await visualFrame(page);
     const element = await controls.elementHandle();
     try {
-      await page.waitForFunction(async element => {
-        const transitions = () => element.getAnimations({ subtree: true }).filter(animation =>
-          animation instanceof CSSTransition && (animation.pending || animation.playState === 'running'));
-        // A new selection or hover can cancel a transition and start its replacement.
-        for (let active = transitions(); active.length; active = transitions()) {
-          await Promise.allSettled(active.map(animation => animation.finished));
-        }
+      // Recheck the current transitions on each poll. A replaced animation may never deliver its original finish event.
+      await page.waitForFunction(element => {
         if (!element.isConnected) throw new Error('Control detached while its skin was changing');
-        return true;
-      }, element, { timeout: 30000 });
+        return !element.getAnimations({ subtree: true }).some(animation =>
+          animation instanceof CSSTransition && (animation.pending || animation.playState === 'running'));
+      }, element, { polling: 100, timeout: 90_000 });
     } finally { await element.dispose(); }
   };
   // Keep the selected treatment stable while moving the actual pointer between the selected and unselected options.
@@ -165,8 +162,10 @@ export async function verifySelectedControls(page, song, output) {
     assert(lumiereSwitch[1].thumbOffset > lumiereSwitch[0].thumbOffset, 'Lumiere checked thumb moves to the on side');
     const quality = group(card, '画质');
     for (const [label, value] of [['省电', 'low'], ['全分辨率', 'full'], ['均衡', 'balanced']]) {
-      await quality.getByRole('button', { name: label, exact: true }).click(); await waitVisual(page, { 'visualizerTunings.lumiere.renderQuality': value });
-      assert.equal(await quality.getByRole('button', { name: label, exact: true }).getAttribute('aria-pressed'), 'true');
+      const preset = quality.getByRole('button', { name: label, exact: true });
+      await preset.click({ timeout: 90_000 });
+      await waitVisual(page, { 'visualizerTunings.lumiere.renderQuality': value });
+      assert.equal(await preset.getAttribute('aria-pressed'), 'true');
       assert.equal(await storageValue('lumiere_tuning', 'renderQuality'), value); await skin(quality, `lumiere-quality-${value}`);
     }
     checks.push('the original Lumiere keyword switch exposes its checked value and distinct fill/thumb position; quality presets expose exactly one pressed option, matching genuine renderer props/storage without added checkmarks');

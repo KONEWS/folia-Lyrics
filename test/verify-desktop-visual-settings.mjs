@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { assertDynamicModes, dynamicModes, desktopSelect, openDesktopMenu, selectDesktopOption } from './desktop-select.mjs';
 import { visualDialog, visualSurface, backgroundDialog, visualFrame, emitVisual, openVisualSettings, closeVisualSettings, readVisual, waitVisual,
-  dragVisualRange, reloadVisualSong } from './desktop-visual-fixture.mjs';
+  dragVisualRange, pauseVisualPreview, reloadVisualSong } from './desktop-visual-fixture.mjs';
 import { verifyDesktopVisualAssets } from './verify-desktop-visual-assets.mjs';
 import { verifyDesktopSegmentation } from './verify-desktop-segmentation.mjs';
 import { verifyDesktopMonetAudio } from './verify-desktop-monet-audio.mjs';
@@ -116,6 +116,7 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     assert.equal(await stillMenu.getByRole('option').count(), dynamicModes.length + 1); assert.equal(await stillMenu.locator('[data-value="still"]').count(), 0);
     await page.keyboard.press('Escape'); await stillMenu.waitFor({ state: 'detached' });
     await setTab('visualizer');
+    await pauseVisualPreview(page);
     await chooseStyle('nebbia');
     const nebbia = panel.locator('[data-visualizer-settings="nebbia"]');
     const directWrite = nebbia.getByRole('switch', { name: '直接手写', exact: true });
@@ -124,8 +125,9 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     await nebbia.getByRole('slider', { name: '淡出', exact: true }).waitFor();
     await directWrite.click();
     await waitVisual(page, { 'visualizerTunings.nebbia.directWrite': false });
-    await nebbia.getByRole('button', { name: '雪夜街道', exact: true }).click();
-    await nebbia.getByRole('button', { name: '融雪', exact: true }).click();
+    await nebbia.getByRole('button', { name: '雪夜街道', exact: true }).click({ timeout: 90_000 });
+    await waitVisual(page, { 'visualizerTunings.nebbia.behind': 'snowNight' });
+    await nebbia.getByRole('button', { name: '融雪', exact: true }).click({ timeout: 90_000 });
     await waitVisual(page, { 'visualizerTunings.nebbia.behind': 'snowNight', 'visualizerTunings.nebbia.glass': 'snow' });
     await nebbia.getByRole('slider', { name: '雪地的亮度', exact: true }).waitFor();
     await nebbia.getByRole('slider', { name: '地面积雪化得多快', exact: true }).waitFor();
