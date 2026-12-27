@@ -13,7 +13,12 @@ export async function verifyOfflineFiaTimeline({ page, dialog, edit, external, b
     };
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.reload({ waitUntil: 'networkidle' });
-    await page.locator('.waiting-screen h1').waitFor();
+    // A cold reload can be network-idle before the bridge and welcome screen are ready.
+    // Use the navigation budget for both, keeping the shorter deadline for editor actions.
+    await Promise.all([
+        page.waitForFunction(() => Number.isFinite(window.__foliaReadyAt), null, { timeout: 60_000 }),
+        page.locator('.waiting-screen h1').waitFor({ timeout: 60_000 }),
+    ]);
     await page.locator('.desktop-topbar [data-settings-trigger]').click();
     assert(await edit.isDisabled());
     await external.click();
