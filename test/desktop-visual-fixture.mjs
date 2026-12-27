@@ -28,6 +28,7 @@ export async function openVisualSettings(page, section = 'visualizer') {
 // The mode selector can update while the previous stage is still the only layer on screen.
 export async function waitForVisualStage(page, mode) {
   await page.waitForFunction(mode => {
+    if (mode === 'still') return Boolean(document.querySelector('.desktop-stage .visualizer-still'));
     const layers = document.querySelectorAll('.desktop-stage [data-visualizer-style]');
     return layers.length === 1 && !layers[0].inert && layers[0].dataset.visualizerStyle === mode;
   }, mode, { timeout: 60_000 });
@@ -85,6 +86,21 @@ export async function waitVisual(page, expected) {
     });
   }, expected, { timeout: 15000 });
   return readVisual(page);
+}
+
+// Both the preview and the main stage render the switch. Let their outgoing layers retire
+// before the next pointer action, including switches outside the registry sweep.
+export async function waitForStudioStyle(page, mode) {
+  await waitVisual(page, { mode });
+  const panel = visualDialog(page).locator(`[data-visual-section="visualizer"] [data-visualizer-settings="${mode}"]`);
+  await panel.waitFor();
+  await panel.evaluate(async element => {
+    await Promise.allSettled(element.getAnimations()
+      .filter(animation => Number.isFinite(animation.effect?.getComputedTiming().endTime))
+      .map(animation => animation.finished));
+  });
+  await waitForVisualStage(page, mode);
+  return panel;
 }
 
 // Use genuine pointer input and keep the pointer held while the settings draft changes.

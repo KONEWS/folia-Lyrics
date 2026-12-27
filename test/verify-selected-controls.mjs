@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { setDesktopCoverTheme } from './desktop-select.mjs';
 import { visualDialog, backgroundDialog, visualFrame, emitVisual, openVisualSettings, closeVisualSettings,
-  openBackgroundSettings, pauseVisualPreview, readVisual, waitVisual, waitForVisualStage, reloadVisualSong } from './desktop-visual-fixture.mjs';
+  openBackgroundSettings, pauseVisualPreview, readVisual, waitVisual, reloadVisualSong, waitForStudioStyle } from './desktop-visual-fixture.mjs';
 
 // test/verify-selected-controls.mjs — genuine preset state, flat selection skin and persistence without added checkmarks.
 export async function verifySelectedControls(page, song, output) {
@@ -19,11 +19,10 @@ export async function verifySelectedControls(page, song, output) {
   const windowState = (fullscreen = false) => emitVisual(page, 'windowState', { fullscreen, maximized: false, clickThrough: false });
   const storageValue = (key, field) => page.evaluate(({ key, field }) => JSON.parse(localStorage.getItem(key) || '{}')[field], { key, field });
   const setMode = async mode => {
-    const content = await openVisualSettings(page, 'visualizer');
+    await openVisualSettings(page, 'visualizer');
     await pauseVisualPreview(page);
-    await visualDialog(page).locator(`[data-style-shelf] [role="radio"][data-value="${mode}"]`).click(); await waitVisual(page, { mode });
-    await waitForVisualStage(page, mode);
-    const card = content.locator(`[data-visualizer-settings="${mode}"]`); await card.waitFor(); return card;
+    await visualDialog(page).locator(`[data-style-shelf] [role="radio"][data-value="${mode}"]`).click();
+    return waitForStudioStyle(page, mode);
   };
   // Contrast is observed on the original control, including hovered states; renderer values are read independently below.
   const skin = async (controls, context, systemContrast = false) => {
@@ -154,7 +153,8 @@ export async function verifySelectedControls(page, song, output) {
     await setDesktopCoverTheme(page);
     stage = 'lumiere-keyword-and-quality';
     let card = await setMode('lumiere'), keyword = card.getByRole('switch', { name: '关键字着色', exact: true });
-    // setMode holds only the studio preview. Resume it on the final saved selection to verify both values.
+    // Hold the second WebGL scene while testing control skins. The desktop renderer still
+    // receives every quality preset, and the studio resumes on the final saved selection.
     const pausePreview = visualDialog(page).getByRole('button', { name: '暂停预览', exact: true });
     const resumePreview = visualDialog(page).getByRole('button', { name: '继续预览', exact: true });
     const lumiereSwitch = [];
@@ -173,8 +173,6 @@ export async function verifySelectedControls(page, song, output) {
       assert.equal(await preset.getAttribute('aria-pressed'), 'true');
       assert.equal(await storageValue('lumiere_tuning', 'renderQuality'), value); await skin(quality, `lumiere-quality-${value}`);
     }
-    await resumePreview.click();
-    await pausePreview.waitFor();
     await waitVisual(page, { 'visualizerTunings.lumiere.renderQuality': 'balanced', 'visualizerTunings.lumiere.keywordColors': true });
     checks.push('the original Lumiere keyword switch exposes its checked value and distinct fill/thumb position; quality presets expose exactly one pressed option, matching genuine renderer props/storage without added checkmarks');
 
@@ -204,16 +202,22 @@ export async function verifySelectedControls(page, song, output) {
     const cover = fill => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="${fill}"/></svg>`)}`;
     for (const [context, image] of [['monochrome', cover('#888888')], ['green-cover', cover('#23c766')]]) {
       await emitVisual(page, 'session', { ...song, cover: image, playing: false, position: 36 });
+      // Artwork decode and the React theme commit are independent of the WebGL frame clock.
       await page.waitForFunction(({ image, green }) => {
         const root = document.querySelector('.desktop-lyrics'), img = document.querySelector('.track-caption img');
-        return img?.getAttribute('src') === image && img.complete && (green
-          ? root.classList.contains('cover-theme') && root.style.getPropertyValue('--cover-background') !== '#121212'
-          : root.style.getPropertyValue('--cover-background') === '#121212');
-      }, { image, green: context === 'green-cover' });
+        const background = root?.style.getPropertyValue('--cover-background');
+        return img?.getAttribute('src') === image && img.complete && img.naturalWidth > 0
+          && root.classList.contains('cover-theme') && background
+          && window.__foliaReadVisualizerProps?.()?.theme?.backgroundColor === background
+          && (background !== '#121212') === green;
+      }, { image, green: context === 'green-cover' }, { polling: 100, timeout: 60_000 });
       await visualFrame(page); await hoverSwitch(keyword, context);
       samples.push({ context: `${context}-renderer-theme`, ...await readVisual(page) });
       assert.equal((await readVisual(page)).visualizerTunings.lumiere.keywordColors, true);
     }
+    await resumePreview.click();
+    await pausePreview.waitFor();
+    await waitVisual(page, { 'visualizerTunings.lumiere.renderQuality': 'balanced', 'visualizerTunings.lumiere.keywordColors': true });
     checks.push('actual monochrome and green cover extraction changes the theme while the original checked keyword switch retains its selected fill and thumb position without changing its value');
 
     stage = 'small-window-keyboard'; card = await setMode('monet'); keyword = card.getByRole('switch', { name: '关键字着色', exact: true });

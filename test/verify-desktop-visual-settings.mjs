@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { assertDynamicModes, dynamicModes, desktopSelect, openDesktopMenu, selectDesktopOption } from './desktop-select.mjs';
 import { visualDialog, visualSurface, backgroundDialog, visualFrame, emitVisual, openVisualSettings, closeVisualSettings, readVisual, waitVisual,
-  dragVisualRange, pauseVisualPreview, reloadVisualSong, waitForVisualStage } from './desktop-visual-fixture.mjs';
+  dragVisualRange, pauseVisualPreview, reloadVisualSong, waitForStudioStyle } from './desktop-visual-fixture.mjs';
 import { verifyDesktopVisualAssets } from './verify-desktop-visual-assets.mjs';
 import { verifyDesktopSegmentation } from './verify-desktop-segmentation.mjs';
 import { verifyDesktopMonetAudio } from './verify-desktop-monet-audio.mjs';
@@ -24,8 +24,7 @@ export async function verifyDesktopVisualSettings(page, song, output) {
   const styleShelf = () => visualDialog(page).locator('[data-style-shelf]');
   const chooseStyle = async mode => {
     await styleShelf().locator(`[role="radio"][data-value="${mode}"]`).click({ timeout: 90_000 });
-    await waitVisual(page, { mode });
-    if (mode !== 'still') await waitForVisualStage(page, mode);
+    return waitForStudioStyle(page, mode);
   };
   // A codec round trip stays in the same card. Do not restart its animation for every paste.
   const openConfig = async () => {
@@ -88,9 +87,10 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     checks.push('the real more-settings footer supports Tab/Shift+Tab and opens one studio with five tabs, a persistent search and no desktop-options button or duplicate settings dialog');
 
     stage = 'registry-cards';
-    const panel = await setTab('visualizer'), grid = styleShelf();
+    await setTab('visualizer');
     // verifyStudio exercised ongoing playback. Inspect all real style cards without a second running clock.
     await pauseVisualPreview(page);
+    const grid = styleShelf();
     const modes = await grid.locator('[role="radio"][data-value]:not([data-value="still"]):not([data-value="__random__"])').evaluateAll(elements => elements.map(element => ({ value: element.dataset.value, label: element.textContent.trim() })));
     assertDynamicModes(modes); assert(!modes.some(mode => mode.value === 'still'));
     assert.equal(modes.filter(mode => mode.value === 'metaphor' && mode.label === '隐喻').length, 1);
@@ -99,19 +99,17 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     assert.equal(await grid.locator('[role="radio"][data-value="still"]').count(), 1);
     let withPanel = 0, withoutPanel = 0;
     for (const mode of [...modes, { value: 'still', label: '静止' }]) {
-      await chooseStyle(mode.value);
+      const originalPanel = await chooseStyle(mode.value);
       if (mode.value === 'still') await page.locator('.desktop-lyrics > .desktop-stage .visualizer-still').waitFor();
       else await page.waitForFunction(mode => Boolean(window.__foliaReadResolvedVisualizerProps(mode)), mode.value);
       assert.equal((await readVisual(page)).isPreviewMode, false); assert.equal(await page.locator('audio,video').count(), 0);
       if (mode.value !== 'still') assert.equal(await page.evaluate(mode => window.__foliaReadResolvedVisualizerProps(mode)?.isPreviewMode, mode.value), false);
-      const originalPanel = panel.locator(`[data-visualizer-settings="${mode.value}"]`); await originalPanel.waitFor();
       const none = mode.value === 'still';
       assert.equal(await originalPanel.getByText('这个样式没有参数', { exact: true }).count(), none ? 1 : 0);
       if (none) { withoutPanel++; assert.equal(await originalPanel.locator('input,button').count(), 0); }
       else { withPanel++; assert(await originalPanel.locator('input,button').count() > 0, `${mode.value}: the real registry panel exposes its own controls`); }
       assert.equal(await grid.locator(`[role="radio"][data-value="${mode.value}"]`).getAttribute('aria-checked'), 'true');
       const canSegment = ['classic', 'partita', 'sonnet', 'tempera', 'lumiere', 'nebbia', 'hanabi', 'metaphor'].includes(mode.value);
-      if (mode.value === 'still') await page.locator('[data-visualizer-style][inert]').first().waitFor({ state: 'detached', timeout: 60_000 });
       const grouping = await setTab('global');
       assert.equal(await grouping.getByRole('button', { name: '本曲歌词分词', exact: true }).isDisabled(), !canSegment);
       await setTab('visualizer');
@@ -126,8 +124,7 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     stage = 'nebbia';
     await setTab('visualizer');
     await pauseVisualPreview(page);
-    await chooseStyle('nebbia');
-    const nebbia = panel.locator('[data-visualizer-settings="nebbia"]');
+    const nebbia = await chooseStyle('nebbia');
     const directWrite = nebbia.getByRole('switch', { name: '直接手写', exact: true });
     const directFade = nebbia.getByRole('slider', { name: '淡出', exact: true });
     await directWrite.click();
@@ -177,10 +174,10 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     await visualDialog(page).getByRole('button', { name: '默认', exact: true }).click();
     checks.push('Nebbia renders snowy street and melting glass in opaque and transparent modes and restores background preferences');
     stage = 'miro';
-    await chooseStyle('miro');
-    const miro = panel.locator('[data-visualizer-settings="miro"]');
+    const miro = await chooseStyle('miro');
     const miroSwitch = name => miro.getByRole('switch', { name, exact: true });
     const mix = miro.getByRole('slider', { name: '主题色占比', exact: true });
+    // The first switch also creates the snow shader in the studio preview.
     const setMiroSnow = async enabled => {
       await pauseVisualPreview(page);
       const snow = miroSwitch('雾笺 · 雪夜街道');
@@ -244,8 +241,7 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     await page.screenshot({ path: `${output}/miro-studio.png` });
     checks.push('Miro theme mix, subtitle swap, colours and mutually exclusive backdrops reach the active renderer and reset');
     stage = 'metaphor';
-    await chooseStyle('metaphor');
-    const metaphorPanel = panel.locator('[data-visualizer-settings="metaphor"]');
+    const metaphorPanel = await chooseStyle('metaphor');
     const metaphorBefore = (await readVisual(page)).visualizerTunings.metaphor;
     const metaphorStored = await page.evaluate(() => localStorage.getItem('metaphor_tuning'));
     const cutPace = await dragVisualRange(page, metaphorPanel.getByRole('slider', { name: '切换快慢', exact: true }), 0.8, async draft => {
@@ -480,8 +476,7 @@ async function verifyStudio(page, output, checks) {
     await page.screenshot({ path: output + '/upstream-studio-wide.png' });
     checks.push('the upstream studio owns the two-column preview, 21 style choices, five tabs, and saved style reset');
     await studio.getByRole('radio', { name: '流光', exact: true }).click();
-    await waitVisual(page, { mode: 'classic' });
-    await page.locator('[data-visualizer-style][inert]').first().waitFor({ state: 'detached', timeout: 60_000 });
+    await waitForStudioStyle(page, 'classic');
     const clock = await page.evaluate(() => window.__foliaReadVisualizerProps().currentTime.get());
     await studio.getByRole('button', { name: '实时', exact: true }).click();
     await studio.getByRole('button', { name: '暂停预览', exact: true }).click();
