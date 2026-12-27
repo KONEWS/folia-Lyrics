@@ -67,6 +67,21 @@ export async function waitVisual(page, expected) {
   return readVisual(page);
 }
 
+// Both the preview and the main stage render the switch. Let their outgoing layers retire
+// before the next pointer action, including switches outside the registry sweep.
+export async function waitForStudioStyle(page, mode) {
+  await waitVisual(page, { mode });
+  const panel = visualDialog(page).locator(`[data-visual-section="visualizer"] [data-visualizer-settings="${mode}"]`);
+  await panel.waitFor();
+  await panel.evaluate(async element => {
+    await Promise.allSettled(element.getAnimations()
+      .filter(animation => Number.isFinite(animation.effect?.getComputedTiming().endTime))
+      .map(animation => animation.finished));
+  });
+  await page.locator('[data-visualizer-style][inert]').first().waitFor({ state: 'detached', timeout: 60_000 });
+  return panel;
+}
+
 // Use genuine pointer input and keep the pointer held while the settings draft changes.
 export async function dragVisualRange(page, range, fraction, whileHeld) {
   // A just-enabled row may still be clipped by its unfolding group, even when the input has a full-size box.
