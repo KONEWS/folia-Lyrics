@@ -119,6 +119,20 @@ export async function verifyDesktopFia(page, base, output) {
     assert.equal(initial.accent, '#66ccff');
     assert.equal(initial.accent, initial.desktop);
     assert.equal(initial.head, initial.primary);
+    // Artwork decoding and palette extraction can finish several frames after the host replies.
+    // Wait for both the desktop and the editor to adopt the palette before sampling painted colours.
+    const waitForPalette = async enabled => {
+        await page.waitForFunction(({ enabled, baseline }) => {
+            const root = document.querySelector('.desktop-lyrics');
+            const editor = root?.querySelector('[data-ponder="fia-editor"]');
+            if (!editor || root.classList.contains('cover-theme') !== enabled) return false;
+            const style = getComputedStyle(editor);
+            const accent = style.getPropertyValue('--st-accent').trim().toLowerCase();
+            const desktop = style.getPropertyValue('--desktop-glass-accent').trim().toLowerCase();
+            return accent && accent === desktop && (accent !== baseline) === enabled;
+        }, { enabled, baseline: initial.accent }, { polling: 100, timeout: 60_000 });
+        assert(await page.locator('.desktop-lyrics').isVisible());
+    };
     const panelOpacity = () => dialog.evaluate(el => {
         const color = getComputedStyle(el).backgroundColor;
         return Number(color.match(/(?:\/\s*|,\s*)(0?\.\d+)\)$/)?.[1] ?? 1);
@@ -139,7 +153,7 @@ export async function verifyDesktopFia(page, base, output) {
     await writeFile(output + '/fia-contrast.json', JSON.stringify(samples, null, 2));
     const cover = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#22b465"/></svg>');
     await reply('session', { ...song, cover });
-    await page.locator('.desktop-lyrics.cover-theme').waitFor();
+    await waitForPalette(true);
     const green = await accent();
     assert.notEqual(green.accent, initial.accent);
     assert.equal(green.accent, green.desktop);
@@ -157,14 +171,15 @@ export async function verifyDesktopFia(page, base, output) {
     await page.locator('.high-contrast').waitFor({ state: 'detached' });
     assert.equal(await panelOpacity(), 0.75);
     await reply('session', song);
+    await waitForPalette(false);
     const updateArtwork = cover => reply('lyrics', { key: song.key, title: song.title, artist: song.artist,
         source: 'sample.fia', embedded: false, content: JSON.stringify(file), cover });
     await updateArtwork(cover);
-    await page.locator('.cover-theme').waitFor();
+    await waitForPalette(true);
     assert(await button('另存并应用').isEnabled());
     assert(await button('从选区前试听').isEnabled());
     await updateArtwork('');
-    await page.locator('.cover-theme').waitFor({ state: 'detached' });
+    await waitForPalette(false);
     assert.deepEqual(await accent(), initial);
     await reply('connectionError', { text: '播放器已断开' });
     await dialog.getByText('当前无法定位外部播放器，仍可编辑和另存。').waitFor();
@@ -222,7 +237,7 @@ export async function verifyDesktopFia(page, base, output) {
     assert(await button('从选区前试听').isDisabled());
     await reply('session', song);
     await updateArtwork(cover);
-    await page.locator('.cover-theme').waitFor();
+    await waitForPalette(true);
     assert(await button('另存并应用').isDisabled(), 'a later replay cannot rebind the old draft');
     const saved = await save(false, 'saved');
     assert.deepEqual(saved.lyrics, cancelled.lyrics);
