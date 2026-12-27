@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { assertDynamicModes } from './desktop-select.mjs';
 import { visualFrame } from './desktop-visual-fixture.mjs';
 
 // test/popup-motion-fixture.mjs — record actual CSS entrances before short animations finish and inspect settled geometry.
@@ -6,7 +7,7 @@ export async function installPopupMotionProbe(page) {
   await page.addInitScript(() => {
     window.__foliaPopupMotion = new WeakMap();
     window.__foliaPopupMotionEvents = [];
-    const effects = new WeakMap(), selector = '.desktop-glass-menu,.control-panel,.desktop-notice,.transport-caption.error,.desktop-visual-asset-dialog>[role=dialog]';
+    const effects = new WeakMap(), selector = '.desktop-glass-menu,.control-panel,.desktop-notice,.transport-caption.error,[data-folia-sheet]>[role=dialog]';
     // Keep the real effect before a busy frame finishes a brief animation and removes it from getAnimations().
     const captureEffects = node => {
       if (!(node instanceof Element)) return;
@@ -87,7 +88,7 @@ export async function popupItemVisible(item, viewport, context) {
 export async function popupStyleAligned(page, menu, context) {
   const geometry = await page.evaluate(() => {
     const anchor = document.querySelector('.topbar-mode-picker').getBoundingClientRect(), menu = document.querySelector('.desktop-top-menu').getBoundingClientRect();
-    const width = Math.min(anchor.width, innerWidth - 16), left = Math.max(8, Math.min(anchor.left, innerWidth - width - 8));
+    const width = Math.min(Math.max(160, anchor.width), innerWidth - 16), left = Math.max(8, Math.min(anchor.left, innerWidth - width - 8));
     return { left, width, menu: menu.toJSON() };
   });
   assert(Math.abs(geometry.menu.left - geometry.left) <= .75 && Math.abs(geometry.menu.width - geometry.width) <= .75,
@@ -102,8 +103,8 @@ export async function popupStyleLabels(menu, context) {
     return { value: element.getAttribute('data-value'), text: label?.textContent.trim(), width: label?.clientWidth,
       scrollWidth: label?.scrollWidth, left: label?.getBoundingClientRect().left, iconRight: icon?.getBoundingClientRect().right };
   }));
-  assert.equal(rows.length, 13, `${context}: all thirteen registered styles remain available`);
-  assert.equal(new Set(rows.map(row => row.value)).size, 13, `${context}: every style appears exactly once`);
+  assertDynamicModes(rows);
+  assert.equal(rows.filter(row => row.value === '__random__').length, 1, `${context}: one random option`);
   for (const row of rows) {
     assert(row.text && row.width > 0 && row.scrollWidth <= row.width, `${context}/${row.value}: complete style text remains readable`);
     assert(Math.abs(row.left - rows[0].left) <= .75, `${context}/${row.value}: style names share the same column`);

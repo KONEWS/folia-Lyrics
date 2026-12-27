@@ -12,7 +12,7 @@ internal static class LyricFiles
     public static readonly HashSet<string> Audio = new(StringComparer.OrdinalIgnoreCase) { ".flac", ".mp3", ".m4a", ".mp4", ".ogg", ".opus", ".wav", ".ape", ".wma", ".aiff" };
     public static readonly string[] TextExtensions = [".ttml", ".yrc", ".qrc", ".lrc", ".fia"];
     // Lyric files and embedded lyrics share one size guard.
-    private const int MaximumTextBytes = 8_000_000;
+    internal const int MaximumTextBytes = 8_000_000;
     // Metadata scans read up to 8 MB of untrusted text: bounded tags plus a match timeout stop a malformed file from stalling the scan.
     private static readonly TimeSpan MatchTimeout = TimeSpan.FromMilliseconds(250);
     private static readonly Regex TitleTag = new(@"\[ti:([^\]\r\n]{0,256})\]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, MatchTimeout);
@@ -137,10 +137,13 @@ internal static class LyricFiles
             _ => "",
         };
     }
-    private static string ReadText(string path)
+    internal static string ReadText(string path)
     {
-        if (new FileInfo(path).Length > MaximumTextBytes) throw new IOException("歌词文件超过 8 MB");
-        var bytes = File.ReadAllBytes(path);
+        using var stream = File.OpenRead(path);
+        var length = stream.Length;
+        if (length > MaximumTextBytes) throw new IOException("歌词文件超过 8 MB");
+        var bytes = new byte[(int)length];
+        stream.ReadExactly(bytes);
         if (bytes.Length >= 2 && bytes[0] == 0xff && bytes[1] == 0xfe) return Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2);
         if (bytes.Length >= 2 && bytes[0] == 0xfe && bytes[1] == 0xff) return Encoding.BigEndianUnicode.GetString(bytes, 2, bytes.Length - 2);
         try { return new UTF8Encoding(false, true).GetString(bytes).TrimStart('\ufeff'); }

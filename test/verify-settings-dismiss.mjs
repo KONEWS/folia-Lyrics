@@ -7,7 +7,7 @@ import { openDesktopSegmentation, expectDesktopSegmentationReturn } from './desk
 
 // test/verify-settings-dismiss.mjs — real pointer dismissal, portal layering and original draft boundaries.
 export async function verifySettingsDismiss(page, song, output) {
-  const checks = [], samples = [], blank = { x: 80, y: 400 };
+  const checks = [], samples = [], blank = { x: 12, y: 400 };
   const commands = () => page.evaluate(() => window.__foliaCommands.filter(command => ['mediaControl', 'systemVolume'].includes(command.type)));
   const quiet = async action => {
     const before = await commands(); await action(); await visualFrame(page);
@@ -53,27 +53,35 @@ export async function verifySettingsDismiss(page, song, output) {
 
   for (const section of ['common', 'visualizer', 'subtitle']) {
     const content = await openVisualSettings(page, section);
-    await content.locator('h3').first().click(); assert(await visualDialog(page).isVisible());
+    assert(await content.isVisible());
+    await visualDialog(page).locator('[data-studio-header] h2').click(); assert(await visualDialog(page).isVisible());
     await page.screenshot({ path: `${output}/settings-dismiss-${section}.png` });
     await outside(); await visualDialog(page).waitFor({ state: 'detached' });
     await focus('.topbar-mode-picker [role="combobox"]');
     checks.push(`${section}: internal blank space keeps visual settings open; external blank space closes it and restores the persistent style opener`);
   }
 
+  await openVisualSettings(page, 'global');
+  await openDesktopMenu(page, '动画强度');
+  await outside(); await page.getByRole('listbox', { name: '动画强度', exact: true }).waitFor({ state: 'detached' });
+  assert(await visualDialog(page).isVisible(), 'the desktop menu is the first outside layer');
+  await selectDesktopOption(page, '动画强度', { value: 'calm' });
+  assert(await visualDialog(page).isVisible()); await waitVisual(page, { 'theme.animationIntensity': 'calm' });
   const common = await openVisualSettings(page, 'common');
-  await openDesktopMenu(page, '字体');
-  await outside(); await page.getByRole('listbox', { name: '字体', exact: true }).waitFor({ state: 'detached' });
-  assert(await visualDialog(page).isVisible(), 'font popup is the first outside layer');
-  await openDesktopMenu(page, '字体');
-  await page.getByRole('option', { name: '等宽', exact: true }).click();
-  assert(await visualDialog(page).isVisible()); await waitVisual(page, { 'theme.fontStyle': 'mono' });
-  await common.getByRole('textbox', { name: '自定义字体名称', exact: true }).fill('  Arial  ');
+  const fonts = common.getByRole('radiogroup', { name: '字体', exact: true });
+  await fonts.locator('[data-value="mono"]').click(); await waitVisual(page, { 'theme.fontStyle': 'mono' });
+  await fonts.locator('[data-value="custom"]').click();
+  const picker = page.getByRole('dialog', { name: '选择自定义字体', exact: true });
+  await picker.getByRole('textbox', { name: '搜索字体' }).fill('yahei');
+  await picker.getByRole('button', { name: 'Microsoft YaHei Microsoft YaHei', exact: true }).click();
+  await page.keyboard.press('Escape'); await picker.waitFor({ state: 'detached' });
+  assert(await visualDialog(page).isVisible());
   await outside(); await visualDialog(page).waitFor({ state: 'detached' });
-  await waitVisual(page, { 'theme.fontFamily': 'Arial' });
-  checks.push('font dropdowns keep their parent through outside dismissal and selection; a font text draft still commits its trimmed value on blur before the parent closes');
+  await waitVisual(page, { 'theme.fontFamily': 'Microsoft YaHei' });
+  checks.push('the topmost select or font picker closes first, and a custom font choice survives closing the studio');
 
   const sliderSection = await openVisualSettings(page, 'common');
-  const range = sliderSection.locator('input[type="range"][aria-label="字号"]');
+  const range = sliderSection.getByRole('slider', { name: '字号', exact: true });
   await range.scrollIntoViewIfNeeded(); const bounds = await range.boundingBox(); assert(bounds);
   const beforeRange = (await readVisual(page)).lyricsFontScale;
   await page.mouse.move(bounds.x + bounds.width * .25, bounds.y + bounds.height / 2); await page.mouse.down();
@@ -89,23 +97,26 @@ export async function verifySettingsDismiss(page, song, output) {
   samples.push({ context: 'slider-release-outside', beforeRange, draftRange, committedRange });
   checks.push('a held slider remains a draft; releasing outside commits without dismissing, and a later blank click closes without losing the committed value');
 
-  for (const mode of ['common', 'latent', 'monet', 'nomand', 'sora', 'url']) {
+  for (const mode of ['common', 'latent', 'monet', 'nomand', 'sora']) {
     const content = await openBackgroundSettings(page);
-    await selectDesktopOption(page, '背景类型', { value: mode });
+    const backgrounds = content.getByRole('radiogroup', { name: '背景类型', exact: true });
+    assert.equal(await backgrounds.locator('[data-value="url"]').count(), 0);
+    await backgrounds.locator('[data-value="' + mode + '"]').click();
+    await waitVisual(page, { 'background.mode': mode });
     await content.locator(`[data-background-settings="${mode}"]`).waitFor();
     assert(await backgroundDialog(page).isVisible(), `${mode}: selector selection stays in background settings`);
-    await content.locator('.desktop-visual-hint').first().click(); assert(await backgroundDialog(page).isVisible());
+    await backgroundDialog(page).locator('[data-studio-header] h2').click(); assert(await backgroundDialog(page).isVisible());
     await outside(); await backgroundDialog(page).waitFor({ state: 'detached' });
     await focus('.background-settings-button');
     assert.equal(await page.locator('.background-settings-button').getAttribute('aria-expanded'), 'false');
-    checks.push(`${mode}: original background controls and portaled selection stay open; external blank click closes the standalone panel and restores its opener`);
+    checks.push(`${mode}: registered background selection stays open; external blank click closes the studio and restores its opener`);
   }
 
   const animations = await openVisualSettings(page, 'visualizer');
-  await animations.locator('[data-visual-mode="tempera"]').click(); await waitVisual(page, { mode: 'tempera' });
+  await page.locator('[data-style-shelf] [role="radio"][data-value="tempera"]').click(); await waitVisual(page, { mode: 'tempera' });
   const add = animations.locator('[data-visualizer-settings="tempera"]').getByRole('button', { name: '添加图片', exact: true });
   const assetOpener = await add.elementHandle(); assert(assetOpener);
-  await add.click(); const images = page.getByRole('dialog', { name: '画布图片', exact: true }); await images.waitFor();
+  await add.locator('..').click(); const images = page.getByRole('dialog', { name: '画布图片', exact: true }); await images.waitFor();
   await images.getByRole('heading', { name: '画布图片', exact: true }).click();
   assert(await images.isVisible()); assert(await visualDialog(page).isVisible());
   await images.getByRole('button', { name: '导入备份', exact: true }).click(); await images.getByRole('menu').waitFor();
@@ -122,7 +133,7 @@ export async function verifySettingsDismiss(page, song, output) {
   await images.locator('input[type=file][accept^="image/"]').setInputFiles({ name: assetName, mimeType: 'image/png', buffer: PNG.sync.write(png) });
   await images.getByText(assetName, { exact: true }).waitFor();
   await images.getByRole('button', { name: '保存', exact: true }).waitFor();
-  await page.waitForFunction(() => [...document.querySelectorAll('[aria-label="画布图片"] button')].some(button => button.textContent.trim() === '保存' && !button.disabled));
+  await page.waitForFunction(button => !button.disabled, await images.getByRole('button', { name: '保存', exact: true }).elementHandle());
   assert.equal((await readVisual(page)).visualizerTunings.tempera.layerImages.length, 0, 'original image changes remain drafts until close');
   await page.screenshot({ path: `${output}/settings-dismiss-image-portal.png` });
   await outside(); await images.waitFor({ state: 'detached' }); assert(await visualDialog(page).isVisible());

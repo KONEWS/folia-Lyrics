@@ -1,6 +1,26 @@
-# folia-Lyrics 0.5.8
+# folia-Lyrics 0.5.9
 
 Windows 歌词显示器，自身不播放音频。使用 Windows GSMTC 获取其他播放器公开的歌曲和进度，使用 WASAPI 默认输出设备的混合声音驱动原版歌词动效。
+
+[下载 Windows x64 单文件 EXE](https://github.com/KONEWS/folia-Lyrics/releases/download/desktop-v0.5.9/FoliaLyrics-0.5.9-win-x64.exe) · [SHA-256 校验文件](https://github.com/KONEWS/folia-Lyrics/releases/download/desktop-v0.5.9/SHA256SUMS.txt) · [0.5.9 发布页](https://github.com/KONEWS/folia-Lyrics/releases/tag/desktop-v0.5.9)
+
+请先从托盘退出旧版，再运行 `FoliaLyrics-0.5.9-win-x64.exe`。程序自带 .NET 运行时和两份本地音频分析模型，界面需要 Microsoft Edge WebView2 Runtime。
+
+## 0.5.9 更新
+
+顶栏新增第 19 种动态样式「米偌」。在歌词样式设置里可以切换雪夜街道、透明背景和主译文互换，调节主题色占比。要看纸面或雪夜，开启原版歌词背景，关闭播放页面透明背景和本地视频层。雾笺支持在柔焦玻璃上直接手写。全局设置可分别控制主题关键词着色和歌词图标。
+
+### FIA 歌词编辑器
+
+- 在「歌词设置 → 歌词同步」选择「编辑当前歌词」。已解析的逐行歌词也能编辑，时间轴会提供估算的词块供调整。
+- 在「歌词设置 → 本地歌词库」选择「编辑外部 FIA 文件」。独立编辑保留文件的歌曲信息和扩展字段，只能另存，不会导入歌词库。
+- 点击歌词列表中的一句可以定位播放。在列表中用方向键、Home 或 End 可以只切换选句，不跳转播放。编辑器沿用窗口主题色，预览分别使用歌词和字幕的字体设置。小窗口可以滚动查看时间轴，保存操作始终在底部。
+- 编辑器、歌词样式和素材窗口共用「设置透明度」。在系统高对比度或不透明模式下，这些窗口保持不透明。
+- 拖动时间轴上的整句或词块可以平移，拖动两端调整起止时间，也可直接输入毫秒数。「修改整句内容」会切回整句时间，修改整句原文后会重新估算这一句的逐词时间。改个别字时，选中词块直接改文字可保留原有时间。支持编辑译文、撤销和重做。
+- 播放、定位和单句循环使用 Windows 媒体会话。外部文件需要手动选择「使用当前播放器试听」，请先让外部播放器打开对应的歌曲。开启手动歌词时钟或播放器不提供定位能力时，仍可离线修改时间轴和文字。
+- 「另存为 .fia」保留副本，「另存并应用」会把另存的文件绑定到当前歌曲。若编辑期间切歌或更换歌词，草稿仍可另存。单个文件上限为 8 MB。未保存的草稿只保留在内存中。
+
+## 历史版本
 
 **0.5.8 更新**　本次选择性同步至上游 Folia 0.8.4（`20381e2ad`）。
 
@@ -10,10 +30,6 @@ Windows 歌词显示器，自身不播放音频。使用 Windows GSMTC 获取其
 - 加载本地音频时优先使用同名歌词文件，其次保留已有时间轴的内嵌歌词。只有纯文本或未写歌词时，程序会尝试读取以毫秒计时的 ID3 SYLT 标签。
 
 0.5.7 同步至上游 `cdb08291d`（v0.7.29 之后）：新增「隐喻」歌词样式及其搜索、备份和静态预览图，同步封面主题取色与行级 TTML 时轴修复，并修复图片子窗口按 Esc 连带关闭父设置窗口的问题。详见 [上游同步记录](docs/UPSTREAM-SYNC.md)。
-
-当前版本为 0.5.8，正式发布页为 [0.5.8 发布页](https://github.com/KONEWS/folia-Lyrics/releases/tag/desktop-v0.5.8)。独立程序为 `FoliaLyrics-0.5.8-win-x64.exe`，同时提供 `SHA256SUMS.txt`。本地独立程序位于 `release/0.5.8/FoliaLyrics-0.5.8-win-x64.exe`；重新编译默认输出到 `release/0.5.8/win-x64/FoliaLyrics.exe`。此前版本与本地测试包继续保留。
-
-直接下载：[Windows x64 EXE](https://github.com/KONEWS/folia-Lyrics/releases/download/desktop-v0.5.8/FoliaLyrics-0.5.8-win-x64.exe) · [SHA-256 校验文件](https://github.com/KONEWS/folia-Lyrics/releases/download/desktop-v0.5.8/SHA256SUMS.txt)。
 
 0.5.3 内置 HarmonyOS Sans SC 字体，更新演示歌词，修正窄窗口换行与快捷参数滑块。
 
@@ -355,7 +371,7 @@ Windows 歌词显示器，自身不播放音频。使用 Windows GSMTC 获取其
 4. 底部三个按钮控制外部播放器的上一首、暂停/继续、下一首；切歌后自动匹配新歌词。
 5. 从首页或设置启动音乐软件成功后，Folia 会直接跟随所点击的软件，原先固定了其他来源也会更新；启动失败保留原来源。仍需在音乐软件中播放歌曲，媒体会话出现后自动同步。启动时歌词窗口会立即前置并临时置顶，成功后保持约 5 秒，避免被刚打开的播放器遮住；之后恢复原来的置顶设置，期间手动修改置顶会立即生效。椒盐等商店图标优先读取高分辨率资源并修正透明留白，已有绑定也会更新。
 6. 点击窗口左上角标题，直接在下拉列表中选择自动跟随或运行中的应用；一致的音浪图标在播放时起伏，暂停时静止。已绑定但未运行的传统程序和商店应用均可预选。
-7. 当前源码的顶栏可直接选择 18 种动态样式、显示译文和窗口置顶；右侧设置仍可调整歌词匹配、时间微调和声音响应。
+7. 顶栏可直接选择 19 种动态样式、显示译文和窗口置顶；右侧设置仍可调整歌词匹配、时间微调和声音响应。
 8. 顶栏按钮进入/退出全屏；Esc 退出全屏、关闭设置或恢复控制栏。窗口与全屏沉浸时，鼠标移到顶部呼出顶栏及设置入口，移到底部呼出播放控件，离开后收起；开启鼠标穿透后，Ctrl+Alt+L 或双击托盘图标恢复。
 
 ## 兼容性与边界
@@ -412,7 +428,7 @@ npm run typecheck:desktop
 npm run build:desktop
 npm run test:desktop
 node tools/package-web.mjs
-dotnet publish native/FoliaLyrics.csproj -c Release -r win-x64 --self-contained true -o release/0.5.8/win-x64
+dotnet publish native/FoliaLyrics.csproj -c Release -r win-x64 --self-contained true -o release/0.5.9/win-x64
 ```
 
 `build-windows.cmd` 从 `native/FoliaLyrics.csproj` 读取版本，输出到 `release/<版本>/win-x64/`。每次更新递增原生版本号后重新构建，即可得到独立的版本文件夹；手动执行上述发布命令时，也应将输出路径中的版本同步更新。

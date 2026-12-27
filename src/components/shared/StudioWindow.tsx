@@ -165,10 +165,13 @@ export const StudioWindow: React.FC<StudioWindowProps> = ({
             className="fixed inset-0 z-[140] flex items-center justify-center p-3 sm:p-5"
             // Only a press that began on the dim layer closes: a slider let go outside the window does not.
             onMouseDown={(event) => {
-                pressedOutside.current = event.target === event.currentTarget;
+                pressedOutside.current = event.target === event.currentTarget
+                    && !panelRef.current?.querySelector('[aria-haspopup][aria-expanded="true"]');
             }}
             onClick={(event) => {
-                if (isPresent && event.target === event.currentTarget && pressedOutside.current) onBack();
+                if (!isPresent || event.target !== event.currentTarget || !pressedOutside.current) return;
+                if (hasOver) onOverClose?.();
+                else onBack();
             }}
         >
             <motion.div

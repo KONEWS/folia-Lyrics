@@ -179,6 +179,7 @@ try {
     ['main.topmost', { type: 'checkbox', text: '窗口置顶' }],
     ['main.online-title', { aria: '在线搜索歌名' }], ['main.online-artist', { aria: '在线搜索歌手' }],
     ['main.source-qq', { aria: '启用QQ 音乐歌词源' }], ['main.audio', { text: '跟随系统声音变化', type: 'checkbox' }],
+    ['main.fia-current', { text: '编辑当前歌词' }], ['main.fia-external', { text: '编辑外部 FIA 文件' }],
     ['main.local-import', { text: '导入歌词' }], ['main.manual-clock', { text: '手动歌词时钟', type: 'checkbox' }],
   ]) await attempt(key, () => landing(key, expected));
   await attempt('main-disclosures-and-draft', async () => {
@@ -223,6 +224,7 @@ try {
     ['diorama', 'dioramaCameraSpeed'], ['pendolo', 'pendoloWheelCenterX'], ['monet', 'monetFontScale'],
     ['sonnet', 'sonnetTextureResolution'], ['tempera', 'temperaTextureResolution'], ['lumiere', 'lumiereLightIntensity'], ['hanabi', 'hanabiSparkAmount'],
     ['machi', 'machiCameraSection'], ['nebbia', 'nebbiaStrokeWidth', '笔画粗细'],
+    ['miro', 'miroThemeColorMix', '主题色占比'],
     ['metaphor', 'metaphorCutPace', '切换快慢'], ['tune', 'tuneKeywordColors', '关键字着色'], ['still'],
   ];
   assert.deepEqual(modes.map(([mode]) => mode).sort(), builtins.styles.sort());
@@ -256,6 +258,10 @@ try {
   await attempt('tune-character', () => landing('visualizer.tune.options.tuneName_kimi', { mode: 'tune', text: 'Kimi' }));
   await attempt('tune-beat', () => landing('visualizer.tune.beat.tune.actorBeat.strength', { mode: 'tune', type: 'range', effect: 'tune.actorBeat' }));
   await attempt('global-chorus-marker', () => landing('global.options.progressBarChorusMarker', { aria: '进度条副歌标记' }));
+  await attempt('decoration-colors', () => landing('common.options.aiThemeWordColors', { aria: '关键词着色' }));
+  await attempt('decoration-icons', () => landing('common.options.aiThemeLyricsIcons', { aria: '歌词图标' }));
+  await attempt('miro-snow', () => landing('visualizer.miro.options.miroSnowNight', { mode: 'miro', aria: '雾笺 · 雪夜街道' }));
+  await attempt('nebbia-direct', () => landing('visualizer.nebbia.options.nebbiaDirectWrite', { mode: 'nebbia', aria: '直接手写' }));
   await attempt('nebbia-snow-strength', () => landing('visualizer.nebbia.beat.nebbia.snowRide.strength.snow', { mode: 'nebbia', type: 'range', effect: 'nebbia.snowRide', aria: '落雪强度' }));
   await attempt('nebbia-snow-bump', () => landing('visualizer.nebbia.beat.nebbia.snowRide.strength.bump', { mode: 'nebbia', type: 'range', effect: 'nebbia.snowRide', aria: '颠簸强度' }));
   await attempt('nebbia-snow', () => landing('visualizer.nebbia.options.nebbiaBehind_snowNight', { mode: 'nebbia', text: '雪夜街道' }));

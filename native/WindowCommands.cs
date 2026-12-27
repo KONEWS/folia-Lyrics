@@ -9,10 +9,12 @@ internal sealed partial class MainWindow
     private async Task Command(JsonElement cmd)
     {
         if (cmd.Text("type") == "querySystemFonts") { await HandleSystemFontsCommand(cmd); return; }
+        if (cmd.Text("type") is "openFia" or "saveFia") { await HandleFiaCommand(cmd); return; }
         if (await HandleVideoLayerCommand(cmd)) return;
         switch (cmd.GetProperty("type").GetString())
         {
-            case "ready": NormalizeMusicApps(); ready = true; UpdateAudioCapture(); FocusLyricsIfActive(); windowStateSent = false; SendWindowState(); presentedSong = null; SendAppearance(); Send("preferences", preferences); Send("library", library.Summary());
+            case "fiaDraftDirty": fiaDraftDirty = cmd.GetProperty("value").GetBoolean(); break;
+            case "ready": fiaDraftDirty = false; NormalizeMusicApps(); ready = true; UpdateAudioCapture(); FocusLyricsIfActive(); windowStateSent = false; SendWindowState(); presentedSong = null; SendAppearance(); Send("preferences", preferences); Send("library", library.Summary());
                 if (song is not null) Send("session", song); if (lyrics is not null) Send("lyrics", lyrics); Send("online", onlineState); SendMusicAppDiscovery(); SendPendingTraySettings(); SendPendingRecoveryHotkeyNotice(); SendPendingWindowPlacementNotice(); mediaTimer.Start(); ApplyBackgroundStateForCurrentWindow(); StartMusicAppDiscovery(); await Poll(); break;
             case "import":
                 using (var dialog = new OpenFileDialog { Title = "读取音乐文件中的歌词或独立歌词（不会播放）", Filter = "音乐或歌词|*.flac;*.mp3;*.m4a;*.mp4;*.ogg;*.opus;*.wav;*.ape;*.wma;*.aiff;*.lrc;*.ttml;*.yrc;*.qrc;*.fia|所有文件|*.*" })
@@ -72,7 +74,9 @@ internal sealed partial class MainWindow
     }
     private async Task ControlMedia(JsonElement value)
     {
-        var request = new MediaControlRequest(value.Text("requestId"), value.Text("sessionId"), value.Text("songKey"), value.Text("action"));
+        double? position = value.TryGetProperty("position", out var seconds) && seconds.ValueKind == JsonValueKind.Number
+            && seconds.TryGetDouble(out var parsed) ? parsed : null;
+        var request = new MediaControlRequest(value.Text("requestId"), value.Text("sessionId"), value.Text("songKey"), value.Text("action"), position);
         if (request.RequestId.Length is 0 or > 80 || request.SessionId.Length > 80 || request.SongKey.Length > 8192) return;
         var currentRevision = sourceRevision;
         var result = await transport.Execute(request, () => media.Resolve(request),

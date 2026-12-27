@@ -90,3 +90,30 @@
 .desktop-settings-transparency .desktop-visual-range>span{display:flex;justify-content:space-between;gap:10px;color:var(--glass-text)}
 .desktop-settings-transparency output{color:var(--glass-muted);font-variant-numeric:tabular-nums}
 .desktop-lyrics .desktop-settings-transparency input[type=range]{width:100%;height:24px;padding:0;box-shadow:none}
+
+/* Keep the kit's own surface colour and apply the same opacity as the main settings panel. */
+@media (forced-colors: none) {
+    .desktop-lyrics:not(.solid-surfaces,.high-contrast) :is([data-desktop-visual-studio],[data-desktop-fia]) .st-window,
+    .desktop-visual-dialogs:not(.desktop-visual-solid,.desktop-visual-high-contrast) .desktop-visual-sheet > .st-window {
+        background-color: color-mix(in srgb, var(--st-win) calc(100% - var(--desktop-settings-transparency, 15%)), transparent);
+    }
+    .desktop-visual-dialogs:not(.desktop-visual-solid,.desktop-visual-high-contrast) .desktop-visual-sheet > [aria-hidden] {
+        backdrop-filter: blur(20px);
+    }
+}
+.desktop-visual-sheet .st-window :is(p.opacity-50, span.opacity-60) {
+    color: var(--st-t2) !important;
+    opacity: 1;
+}
+.desktop-visual-high-contrast .desktop-visual-sheet > .st-window {
+    --st-win: Canvas !important;
+    --st-t1: CanvasText !important;
+    --st-t2: CanvasText !important;
+    border: 1px solid CanvasText;
+    box-shadow: none;
+}
+.desktop-visual-high-contrast .desktop-visual-sheet :is(button, input) {
+    background: ButtonFace !important;
+    color: ButtonText !important;
+    border: 1px solid ButtonText;
+}

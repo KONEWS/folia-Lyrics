@@ -72,6 +72,8 @@ export interface VisualizerSharedProps {
     subtitleTheme?: Theme;
     isDaylight?: boolean;
     audioPower: MotionValue<number>;
+    /** Playback defaults to 255. Synthetic preview clocks emit unit power. */
+    audioPowerMax?: 1 | 255;
     audioBands: AudioBands;
     showText?: boolean;
     songTitle?: string | null;
@@ -166,6 +168,7 @@ export interface VisualizerSettingsPanelProps<T = any> {
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export interface VisualizerQuickControlsProps<T = any> {
+    backgroundTransparent?: boolean;
     t: (key: string) => string;
     isDaylight: boolean;
     theme: Theme;

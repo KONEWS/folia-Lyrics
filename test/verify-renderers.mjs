@@ -1,4 +1,5 @@
 import { chromium } from 'playwright';
+import { verifyDesktopFia } from './verify-desktop-fia.mjs';
 import { installDesktopBridgeMock } from './desktop-bridge-mock.mjs';
 import { createServer } from 'node:http';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
@@ -64,6 +65,13 @@ try {
   page.on('pageerror', e => errors.push(String(e)));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   await installDesktopBridgeMock(page);
+  if (process.env.FOLIA_CHECKS_ONLY === 'fia') await page.addInitScript(() => {
+    localStorage.setItem('lyrics_font_weight', '700');
+    localStorage.setItem('subtitle_font_inherits_lyrics', 'false');
+    localStorage.setItem('subtitle_font_style', 'mono');
+    localStorage.setItem('subtitle_font_weight', '500');
+    localStorage.setItem('folia.desktop.settingsTransparency.v1', '25');
+  });
   if (process.env.FOLIA_CHECKS_ONLY === 'ux-polish-baseline') await page.addInitScript(() => localStorage.setItem('folia.desktop.mode.v1', 'classic'));
   await page.goto(process.env.FOLIA_TEST_URL || `http://127.0.0.1:${server.address().port}/desktop.html`, { waitUntil: 'networkidle' });
   await page.locator('.waiting-screen h1').waitFor();
@@ -84,7 +92,11 @@ try {
     window.__foliaEmit('lyrics', onlinePacket ? { ...onlinePacket, key: song.key } : { key: song.key, title: song.title, artist: song.artist, content: raw, source: '内嵌歌词 · Reborn.flac', cover: '', embedded: true });
   }, { song, raw, onlinePacket });
   await page.locator('.waiting-screen').waitFor({ state: 'detached' });
-  if (process.env.FOLIA_CHECKS_ONLY === 'offset') {
+  if (process.env.FOLIA_CHECKS_ONLY === 'fia') {
+    await verifyDesktopFia(page, song, output);
+    assert.equal(errors.length, 0, errors.join('\n'));
+    console.log('PASS desktop FIA editing, timing, player controls, save, track changes and isolated files');
+  } else if (process.env.FOLIA_CHECKS_ONLY === 'offset') {
     const report = await verifyDesktopOffsets(page, song, output);
     await writeFile(`${output}/desktop-offset-results.json`, JSON.stringify({ ...report, appearanceChecks, errors }, null, 2));
     assert.equal(errors.length, 0, errors.join('\n'));
@@ -229,6 +241,7 @@ try {
   assert.equal(modes.filter(mode => mode.value === 'hanabi' && mode.label === '花火').length, 1);
   assert.equal(modes.filter(mode => mode.value === 'metaphor' && mode.label === '隐喻').length, 1);
   assert.equal(modes.filter(mode => mode.value === 'tune' && mode.label === '调谐').length, 1);
+  assert.equal(modes.filter(mode => mode.value === 'miro' && mode.label === '米偌').length, 1);
   const clockMode = () => selectDesktopOption(page, '歌词样式', { label: '流光' });
   for (let i = 0; i < modeCount; i++) {
     if (singleMode !== undefined && i !== Number(singleMode)) continue;

@@ -14,6 +14,17 @@ export async function verifyPopupMotion(page, song, output) {
     stage = context; const result = await popupMotion(page, surface, context, reduced, samples, expected);
     if (!reduced && !expected) expected = result;
   };
+  // The studio uses the shared settings kit's scaled window. The desktop menus use the shorter CSS entrance.
+  const studioMotion = async (context, reduced) => {
+    const panel = visualDialog(page);
+    await page.waitForFunction(element => {
+      const style = getComputedStyle(element), transform = new DOMMatrixReadOnly(style.transform);
+      return Number(style.opacity) === 1 && Math.abs(transform.a - 0.94) < .001 && Math.abs(transform.f) < .01;
+    }, await panel.elementHandle());
+    const bounds = await panel.boundingBox();
+    assert(bounds.x > 0 && bounds.y > 0 && bounds.x + bounds.width < viewport.width && bounds.y + bounds.height < viewport.height);
+    samples.push({ context, reduced, bounds });
+  };
   const escape = async surface => { await page.keyboard.press('Escape'); await surface.waitFor({ state: 'detached' }); };
   // Opening from the keyboard also verifies that the new animation does not delay or displace option focus.
   const selectMenu = async (name, reduced, opened) => {
@@ -65,7 +76,9 @@ export async function verifyPopupMotion(page, song, output) {
           await page.keyboard.press(edge === 'first' ? 'Home' : 'End'); const option = list.getByRole('option')[edge]();
           await popupItemVisible(option, list, `${size.width} ${edge} option`); const value = await option.getAttribute('data-value');
           attemptedMode = value; stage = `style-${size.width}-${edge}-commit-${value}`;
-          await option.press('Enter'); await list.waitFor({ state: 'detached' }); await waitVisual(page, { mode: value });
+          await option.press('Enter'); await list.waitFor({ state: 'detached' });
+          if (value === '__random__') await page.waitForFunction(() => localStorage.getItem('random_visualizer_mode_per_song') === 'true');
+          else await waitVisual(page, { mode: value });
           const selectedList = await openDesktopMenu(page, '歌词样式'), selectedSurface = page.locator('.desktop-top-menu');
           await motion(selectedSurface, `style-${size.width}-${edge}-selected`, reduced);
           await popupStyleAligned(page, selectedSurface, `${size.width} selected entrance`);
@@ -87,14 +100,30 @@ export async function verifyPopupMotion(page, song, output) {
       }
       checks.push(`${reduced ? 'reduced' : 'normal'} motion: player/style menus retain keyboard focus, complete first/last selections and aligned edges; small-window inline actions remain keyboard accessible`);
       await page.setViewportSize(viewport); await selectDesktopOption(page, '歌词样式', { value: 'classic' });
-      await openVisualSettings(page, 'common'); await motion(visualDialog(page), 'visual-settings-panel', reduced);
-      await selectMenu('字体', reduced); await selectMenu('动画强度', reduced);
-      await openVisualSettings(page, 'subtitle'); await selectMenu('副字幕内容', reduced); await closeVisualSettings(page);
-      await openBackgroundSettings(page); await motion(backgroundDialog(page), 'background-settings-panel', reduced);
-      await selectMenu('背景类型', reduced); await closeVisualSettings(page);
-      checks.push(`${reduced ? 'reduced' : 'normal'} motion: visual/background panels and font/intensity/subtitle/background selectors share the same entrance contract`);
-      const section = await openVisualSettings(page, 'visualizer'); await section.locator('[data-visual-mode="tempera"]').click(); await waitVisual(page, { mode: 'tempera' });
-      await section.locator('[data-visualizer-settings="tempera"]').getByRole('button', { name: '添加图片', exact: true }).click();
+      const common = await openVisualSettings(page, 'common'); await studioMotion('visual-settings-panel', reduced);
+      const family = common.getByRole('radiogroup', { name: '字体', exact: true });
+      await family.locator('[data-value="custom"]').press('Enter');
+      const picker = page.getByRole('dialog', { name: '选择自定义字体', exact: true });
+      await picker.waitFor(); await escape(picker); assert(await visualDialog(page).isVisible());
+      await openVisualSettings(page, 'global'); await selectMenu('动画强度', reduced);
+      const subtitle = await openVisualSettings(page, 'subtitle');
+      const choices = subtitle.getByRole('combobox', { name: /^副字幕内容/ });
+      await choices.scrollIntoViewIfNeeded(); await visualFrame(page); await choices.press('ArrowDown');
+      const list = page.getByRole('listbox', { name: '副字幕内容', exact: true });
+      await list.waitFor(); await choices.press('End');
+      assert.equal(await list.getByRole('option').last().getAttribute('data-active'), 'true');
+      await escape(list); assert(await visualDialog(page).isVisible()); await closeVisualSettings(page);
+      const background = await openBackgroundSettings(page);
+      await studioMotion('background-settings-panel', reduced);
+      const types = background.getByRole('radiogroup', { name: '背景类型', exact: true });
+      await types.locator('[data-value="common"]').press('Enter');
+      assert.equal(await types.locator('[data-value="common"]').getAttribute('aria-checked'), 'true');
+      await closeVisualSettings(page);
+      checks.push('font, intensity, subtitle and background pickers retain the active studio and keyboard navigation');
+      const section = await openVisualSettings(page, 'visualizer');
+      await page.locator('[data-style-shelf] [role="radio"][data-value="tempera"]').click();
+      await waitVisual(page, { mode: 'tempera' });
+      await section.locator('[data-visualizer-settings="tempera"]').getByRole('button', { name: '添加图片', exact: true }).press('Enter');
       const images = page.getByRole('dialog', { name: '画布图片', exact: true }); await motion(images, 'body-asset-dialog', reduced);
       assert(await images.evaluate(element => !element.closest('.desktop-lyrics')));
       const imported = images.getByRole('button', { name: '导入备份', exact: true }); await imported.focus(); await imported.press('Enter');
@@ -104,6 +133,14 @@ export async function verifyPopupMotion(page, song, output) {
       if (!reduced) await page.screenshot({ path: `${output}/popup-motion-body-menu.png` });
       await escape(menu); assert(await images.isVisible()); assert(await visualDialog(page).isVisible());
       await escape(images); assert(await visualDialog(page).isVisible()); await closeVisualSettings(page);
+      await selectDesktopOption(page, '歌词样式', { value: 'classic' });
+      await page.locator('.desktop-topbar [data-settings-trigger]').click();
+      const edit = desktopSettingsPanel(page).locator('[data-settings-target="fia-current"]');
+      await edit.press('Enter');
+      const fia = page.getByRole('dialog', { name: 'FIA 歌词编辑器', exact: true });
+      await motion(fia, 'fia-editor', reduced);
+      await escape(fia); await desktopSettingsPanel(page).waitFor();
+      await page.waitForFunction(node => document.activeElement === node, await edit.elementHandle());
       const dialog = await openDesktopSegmentation(page, { keyboard: true, waitReady: false }); await motion(dialog, 'segmentation-panel', reduced);
       await page.keyboard.press('Shift+Tab'); assert(await dialog.evaluate(element => element.contains(document.activeElement)));
       await escape(dialog); await expectDesktopSegmentationReturn(page); await escape(desktopSettingsPanel(page));

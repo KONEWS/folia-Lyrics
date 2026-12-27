@@ -82,6 +82,12 @@ jobs:
           FOLIA_CHECKS_ONLY: offset
           FOLIA_UI_OUTPUT: test-results/desktop-offset-ci
 
+      - name: Run desktop FIA editor regression
+        run: npm run test:desktop:ui
+        env:
+          FOLIA_CHECKS_ONLY: fia
+          FOLIA_UI_OUTPUT: test-results/desktop-fia-ci
+
       - name: Run music app shortcut browser regression
         run: node test/verify-music-apps.mjs
         env:

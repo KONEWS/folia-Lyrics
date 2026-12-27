@@ -562,6 +562,7 @@ const VisPlayground: React.FC<VisPlaygroundProps> = ({
                             subtitleTheme={previewSubtitleTheme}
                             isDaylight={isDaylight}
                             audioPower={shown.audioPower}
+                            audioPowerMax={live ? 255 : 1}
                             audioBands={shown.audioBands}
                             songTitle={shown.songTitle}
                             showText

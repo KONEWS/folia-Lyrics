@@ -2,7 +2,7 @@ import type { LyricPacket, MediaSource, Preferences, Session } from './bridge';
 
 // src/desktopLyrics/desktopStateEquality.ts — preserve stable presentation identities across repeated host packets.
 const sessionFields = ['key', 'title', 'artist', 'album', 'cover', 'source', 'sessionId', 'duration', 'playing', 'rate', 'hasTimeline'] as const;
-const controls = ['play', 'pause', 'toggle', 'previous', 'next'] as const;
+const controls = ['play', 'pause', 'toggle', 'previous', 'next', 'seek'] as const;
 const lyricFields = ['key', 'title', 'artist', 'content', 'source', 'cover', 'embedded', 'format', 'translation', 'romanization', 'fallbackContent', 'fallbackTranslation'] as const;
 const lyricContentFields = ['content', 'embedded', 'format', 'translation', 'romanization', 'fallbackContent', 'fallbackTranslation'] as const;
 

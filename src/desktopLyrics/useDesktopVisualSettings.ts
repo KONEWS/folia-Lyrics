@@ -6,6 +6,7 @@ import { useVisualizerAssetStore } from '../stores/useVisualizerAssetStore';
 import { useThemeSettingsStore } from '../stores/useThemeSettingsStore';
 import { useVisualizerTunings } from '../components/visualizer/useVisualizerTunings';
 import { useVisualizerBackgroundConfig } from '../components/visualizer/useVisualizerBackgroundConfig';
+import { applyAiThemeDecorationPreference } from '../utils/aiThemeDecorations';
 import { buildVisualizerTheme } from './desktopVisualizerTheme';
 import { useDesktopVisualAssets } from './useDesktopVisualAssets';
 import { useDesktopVisualDraft } from './useDesktopVisualDraft';
@@ -49,14 +50,16 @@ export function useDesktopVisualSettings(input: Options) {
     if (patch.subtitleContentMode !== undefined) input.onTranslated(patch.subtitleContentMode !== 'none');
     else if (patch.showSubtitleTranslation !== undefined) input.onTranslated(patch.showSubtitleTranslation);
   }, [edits.patchTypography, input.onTranslated]);
+  const wordColors = useThemeSettingsStore(s => s.aiThemeWordColorsEnabled);
+  const lyricsIcons = useThemeSettingsStore(s => s.aiThemeLyricsIconsEnabled);
   const themes = useMemo(() => buildVisualizerTheme({
-    appStyle: {}, theme: { ...input.baseTheme, animationIntensity }, lyricsFontStyle: typography.lyricsFontStyle,
+    appStyle: {}, theme: applyAiThemeDecorationPreference({ ...input.baseTheme, animationIntensity }, wordColors, lyricsIcons), lyricsFontStyle: typography.lyricsFontStyle,
     lyricsFontWeight: typography.lyricsFontWeight, lyricsCustomFontFamily: typography.lyricsCustomFont?.family ?? null,
     lyricsFontFallbackFamilies: typography.lyricsFontFallbackFamilies, subtitleFontInheritsLyrics: typography.subtitleFontInheritsLyrics,
     subtitleFontStyle: typography.subtitleFontStyle, subtitleFontWeight: typography.subtitleFontWeight,
     subtitleFontFamily: typography.subtitleFontFamily, subtitleFontFallbackFamilies: typography.subtitleFontFallbackFamilies,
     visualizerMode: 'classic',
-  }), [input.baseTheme, animationIntensity, typography.lyricsFontStyle, typography.lyricsFontWeight, typography.lyricsCustomFont,
+  }), [input.baseTheme, animationIntensity, wordColors, lyricsIcons, typography.lyricsFontStyle, typography.lyricsFontWeight, typography.lyricsCustomFont,
     typography.lyricsFontFallbackFamilies, typography.subtitleFontInheritsLyrics, typography.subtitleFontStyle, typography.subtitleFontWeight,
     typography.subtitleFontFamily, typography.subtitleFontFallbackFamilies]);
   const background = useMemo(() => ({ ...committedBackground, mode: desktopBackgroundMode(committedBackground.mode), url: undefined,
@@ -92,7 +95,20 @@ export function useDesktopVisualSettings(input: Options) {
     draftVisualizer.monetBackgroundTuning, draftVisualizer.nomandBackgroundTuning, draftVisualizer.latentBackgroundTuning, draftVisualizer.soraBackgroundTuning, draftVisualizer.visualizerBackgroundMode]);
   const backgroundActions = buildDesktopBackgroundActions(draftVisualizer, assets, edits.patchVisualizer);
   const panelProps = (mode: VisualizerMode) => buildDesktopModePanelProps(mode, draftVisualizer, edits.patchVisualizer, edits.beginSlider, edits.commitSlider);
-  const resetCommon = () => { edits.commitSlider(); applyTypographyPatch(commonDefaults); visualizer.handleSetVisualizerOpacity(1); visualizer.handleSetVisualizerFrameRate(60); visualizer.handleSetLyricRenderQuality(DEFAULT_LYRIC_RENDER_QUALITY); useThemeSettingsStore.getState().handleToggleStaticMode(false); useDesktopPanelSettingsStore.getState().setSettingsTransparency(DEFAULT_SETTINGS_TRANSPARENCY); localStorage.removeItem(INTENSITY_KEY); setIntensityOverride(null); };
+  const resetCommon = () => {
+    edits.commitSlider();
+    applyTypographyPatch(commonDefaults);
+    visualizer.handleSetVisualizerOpacity(1);
+    visualizer.handleSetVisualizerFrameRate(60);
+    visualizer.handleSetLyricRenderQuality(DEFAULT_LYRIC_RENDER_QUALITY);
+    const theme = useThemeSettingsStore.getState();
+    theme.handleToggleStaticMode(false);
+    theme.handleToggleAiThemeWordColors(true);
+    theme.handleToggleAiThemeLyricsIcons(true);
+    useDesktopPanelSettingsStore.getState().setSettingsTransparency(DEFAULT_SETTINGS_TRANSPARENCY);
+    localStorage.removeItem(INTENSITY_KEY);
+    setIntensityOverride(null);
+  };
   const resetSubtitle = () => { edits.commitSlider(); applyTypographyPatch(subtitleDefaults); input.onTranslated(true); };
   const resetMode = (mode: VisualizerMode) => { edits.commitSlider(); resetDesktopMode(mode); };
   const codecOptions = { animationIntensity, backgroundEnabled, translated: input.translated, setAnimationIntensity, setBackgroundEnabled, setTranslated: input.onTranslated };
@@ -101,6 +117,8 @@ export function useDesktopVisualSettings(input: Options) {
   return { mergedTheme: themes.visualizerTheme, subtitleTheme: themes.visualizerSubtitleTheme, rendererProps,
     visualizer: draftVisualizer, typography: draftTypography, assets, animationIntensity, setAnimationIntensity,
     backgroundEnabled, setBackgroundEnabled, transparent: input.transparent, backgroundSuppressed: backgroundEnabled && input.transparent,
+    wordColors, lyricsIcons, setWordColors: useThemeSettingsStore.getState().handleToggleAiThemeWordColors,
+    setLyricsIcons: useThemeSettingsStore.getState().handleToggleAiThemeLyricsIcons,
     staticMode, setStaticMode: useThemeSettingsStore.getState().handleToggleStaticMode, useCoverColorBg,
     translated: input.translated, setTranslated: input.onTranslated, patchTypography, patchVisualizer: edits.patchVisualizer,
     backgroundConfig, backgroundActions, panelProps, beginSlider: edits.beginSlider, commitSlider: edits.commitSlider,

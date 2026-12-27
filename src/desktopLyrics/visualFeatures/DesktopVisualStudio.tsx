@@ -4,6 +4,7 @@ import { Group, Row, Toggle } from '../../components/modal/settings/kit';
 import type { DesktopVisualSettingsProps } from '../DesktopVisualSettings';
 import DesktopSettingsSearch from '../DesktopSettingsSearch';
 import { useDesktopSettingsSearchNavigation } from '../useDesktopSettingsSearchNavigation';
+import { useDesktopVisualDialogSkin } from '../useDesktopVisualDialogSkin';
 import { useVisualTranslation } from '../DesktopVisualControls';
 import { DesktopBeatSettings } from './beat/DesktopBeatSettings';
 import DesktopSceneSettings from './DesktopSceneSettings';
@@ -25,6 +26,7 @@ export default function DesktopVisualStudio({ model, mode, onMode, onClose, init
     onSearchNavigate, onClearSearchNavigation, livePreviewSource, returnFocus, onSegmentation, canSegment }: DesktopVisualSettingsProps) {
     const t = useVisualTranslation();
     const root = useRef<HTMLDivElement>(null);
+    useDesktopVisualDialogSkin(root, model.mergedTheme, t('ui.close'));
     const [checkingPerformance, setCheckingPerformance] = useState(false);
     const opener = useRef(returnFocus);
     useEffect(() => () => { if (opener.current?.isConnected) opener.current.focus(); }, []);

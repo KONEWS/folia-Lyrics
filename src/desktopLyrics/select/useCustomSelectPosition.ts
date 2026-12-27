@@ -34,11 +34,12 @@ export function useCustomSelectPosition({ open, container, menu, minWidth, maxHe
             if (!frame) frame = requestAnimationFrame(() => { frame = 0; update(); });
         };
         const clipElement = getClipElement?.();
+        const panel = clipElement?.closest('.control-panel') ?? clipElement;
         // A menu opened during its panel's entrance follows the panel's settled anchor once.
-        const finishEntrance = (event: AnimationEvent) => { if (event.target === clipElement) schedule(event); };
-        clipElement?.addEventListener('animationend', finishEntrance);
+        const finishEntrance = (event: Event) => { if (event.target === panel) schedule(event); };
+        panel?.addEventListener('animationend', finishEntrance);
         update(); window.addEventListener('resize', schedule); window.addEventListener('scroll', schedule, true);
-        return () => { cancelAnimationFrame(frame); clipElement?.removeEventListener('animationend', finishEntrance);
+        return () => { cancelAnimationFrame(frame); panel?.removeEventListener('animationend', finishEntrance);
             window.removeEventListener('resize', schedule); window.removeEventListener('scroll', schedule, true); };
     }, [open, container, menu, minWidth, maxHeight, getClipElement, getAnchorElement, close]);
     return position;

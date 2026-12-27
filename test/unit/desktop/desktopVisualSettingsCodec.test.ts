@@ -44,6 +44,23 @@ afterEach(() => {
 });
 
 describe('desktop appearance codec', () => {
+  it.each(['json', 'code'] as const)('round-trips Miro, Nebbia handwriting and independent decorations through %s', format => {
+    const miro = { snowNight: true, swapTranslation: true, transparent: false, keywordColors: false, themeColorMix: 0.37 };
+    const settings = useVisualizerSettingsStore.getState();
+    settings.handleSetMiroTuning(miro);
+    settings.handleSetNebbiaTuning({ directWrite: true });
+    useThemeSettingsStore.getState().handleToggleAiThemeLyricsIcons(false);
+    const saved = exportDesktopVisualConfig(format, makeOptions(), 'miro');
+    useVisualizerSettingsStore.setState(originalVisualizer);
+    useThemeSettingsStore.setState(originalTheme);
+    expect(importDesktopVisualConfig(saved, makeOptions())).toEqual({ ok: true, mode: 'miro' });
+    expect(useVisualizerSettingsStore.getState().miroTuning).toEqual(miro);
+    expect(useVisualizerSettingsStore.getState().nebbiaTuning.directWrite).toBe(true);
+    expect(useThemeSettingsStore.getState()).toMatchObject({ aiThemeWordColorsEnabled: true, aiThemeLyricsIconsEnabled: false });
+    importDesktopVisualConfig(encode(format, { aiThemeDecorationsEnabled: false, aiThemeLyricsIconsEnabled: true }), makeOptions());
+    expect(useThemeSettingsStore.getState()).toMatchObject({ aiThemeWordColorsEnabled: false, aiThemeLyricsIconsEnabled: true });
+  });
+
   it.each(['json', 'code'] as const)('restores ASCII, snow, tune and marker controls through %s', format => {
     const v = useVisualizerSettingsStore.getState();
     const tune = { character: 'folia', scene: 'snow', keywordColors: false } as const;

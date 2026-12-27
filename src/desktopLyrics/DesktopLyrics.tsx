@@ -24,6 +24,7 @@ import { useDesktopFonts } from './useDesktopFonts';
 import { getVisualizerRegistryEntry } from '../components/visualizer/registry';
 import { useDesktopPreviewSource } from './visualFeatures/useDesktopPreviewSource';
 import { useDesktopVisualSettings } from './useDesktopVisualSettings';
+import { useDesktopFia } from './useDesktopFia';
 import { useDesktopSegmentation } from './useDesktopSegmentation';
 import type { DesktopVisualSection } from './DesktopVisualSettings';
 import i18n from '../i18n/config';
@@ -46,7 +47,8 @@ const DesktopStage = lazy(() => import('./DesktopStage'));
 export default function DesktopLyrics() {
   const state = useDesktopState();
   const { settingsRequest } = state;
-  const { visual: DesktopVisualSettings, segmentation: DesktopSegmentationSettings, open: openSettingsModule, cancel: cancelSettingsOpening } = useDesktopSettingsModules();
+  const modules = useDesktopSettingsModules();
+  const { fia: DesktopFiaEditor, visual: DesktopVisualSettings, segmentation: DesktopSegmentationSettings, open: openSettingsModule, cancel: cancelSettingsOpening } = modules;
   const glassSurface = useGlassHighlights();
   useDesktopSettingsTransparency(glassSurface);
   const footer = useRef<HTMLElement>(null);
@@ -82,7 +84,8 @@ export default function DesktopLyrics() {
   const runtime = useVisualizerClock(segmentation.lyrics.lines, state.clock, state.spectrum, manual, offset, state.preferences.audioReactive,
     state.frameDemand, state.lyricInfo?.key ?? '', hasLyrics && fontsReady);
   const stageLoaded = useRef(false); if (hasLyrics) stageLoaded.current = true;
-  const anyPanel = panel || visualSection !== null || segmentationOpen || discoveryOpen;
+  const fia = useDesktopFia(state.session, state.lyricInfo, segmentation.lyrics, offset, modules, panel, () => setPanel(false), state.setNotice);
+  const anyPanel = !!fia.draft || panel || visualSection !== null || segmentationOpen || discoveryOpen;
   const canSegment = Boolean(state.lyrics.lines.length && getVisualizerRegistryEntry(mode).usesWordSegmentation);
   const { cursorHidden, controlsRevealed, topControlsRevealed } = useImmersiveControls({ root: glassSurface, immersive, setImmersive, panel: anyPanel,
     hasLyrics: state.lyrics.lines.length > 0, clickThrough: state.clickThrough, fullscreen: state.fullscreen, restore: state.restore, preferences: state.preferences });
@@ -141,12 +144,13 @@ export default function DesktopLyrics() {
   useEffect(() => {
     // Host navigation runs after the restore effect, so it cannot cancel its own deferred module opening.
     const request = settingsRequest.current;
-    if (request?.sequence !== state.restore) return;
+    // A tray settings command stays pending while the editor owns focus and an unsaved draft.
+    if (fia.draft || request?.sequence !== state.restore) return;
     settingsRequest.current = null;
     navigateSettings(request.target);
     // Each host message owns a fresh request; ordinary renders must preserve drafts and scroll position.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settingsRequest, state.restore]);
+  }, [settingsRequest, state.restore, fia.draft]);
   // Return to the current-song settings entry when the editor was opened from that panel.
   const showSegmentation = () => {
     if (!canSegment) return;
@@ -168,7 +172,7 @@ export default function DesktopLyrics() {
   return <main ref={glassSurface} style={coverTheme.style} className={`desktop-lyrics ${coverTheme.active ? 'cover-theme' : ''} ${immersive ? 'immersive' : ''} ${cursorHidden ? 'cursor-idle' : ''} ${immersiveToggleHidden ? 'immersive-toggle-idle' : ''} ${controlsRevealed ? 'controls-revealed' : ''} ${topControlsRevealed ? 'top-controls-revealed' : ''} ${state.fullscreen ? 'native-fullscreen' : ''} ${state.appearance.acrylic ? 'native-acrylic' : ''} ${state.appearance.transparent ? 'transparent-background' : ''} ${state.appearance.solid ? 'solid-surfaces' : ''} ${state.appearance.highContrast ? 'high-contrast' : ''}`}>
     {state.appearance.transparent ? <div className="transparent-veil" aria-hidden="true"/> : <AcrylicBackdrop cover={cover}/>}<WindowChrome session={state.session} apps={state.preferences.musicApps} preferred={state.preferences.source}/><div className="desktop-stage">
     <DesktopVideoPlayback clock={runtime.playbackTime} playing={playing} transparent={Boolean(state.appearance.transparent)}>{stageLoaded.current ? <Suspense fallback={waiting}><HarmonyTopContext.Provider value={harmonyTop}><DesktopStage ready={hasLyrics && fontsReady} fallback={hasLyrics ? null : waiting} duration={duration} mode={mode} onRecover={recoverStage} currentTime={runtime.currentTime} currentLineIndex={runtime.lineIndex} lines={segmentation.lyrics.lines} theme={visual.mergedTheme}
-        audioPower={runtime.audioPower} audioBands={runtime.audioBands} songTitle={title} songArtist={artist} coverUrl={cover || undefined} showText paused={!playing || visualSection !== null} suspended={visualSection !== null}
+        audioPower={runtime.audioPower} audioBands={runtime.audioBands} songTitle={title} songArtist={artist} coverUrl={cover || undefined} showText paused={!playing || visualSection !== null || !!fia.draft} suspended={visualSection !== null || !!fia.draft}
         seed={state.session.key || title || 'desktop'} isPreviewMode={false} {...visual.rendererProps} isPlayerChromeHidden={!footerVisible}/></HarmonyTopContext.Provider></Suspense> : waiting}</DesktopVideoPlayback></div>
     <DesktopTopbar title={title} artist={artist} cover={cover} mode={mode} onMode={changeMode} visualModel={visual} translated={translated} onTranslated={changeTranslated}
       topmost={state.preferences.topmost} onTopmost={value => send('topmost', value)} playing={playing} connected={Boolean(state.session.key)} manual={manual.enabled}
@@ -187,10 +191,15 @@ export default function DesktopLyrics() {
       playing={playing} unavailable={Boolean(state.connectionError) || !manual.enabled && !state.session.hasTimeline}/> : null}
     {panel ? <ControlPanel mode={mode} onMode={changeMode} session={state.session} preferences={state.preferences} library={state.library} online={state.online} scan={state.scan} offset={offset} onOffset={changeOffset}
       translated={translated} onTranslated={changeTranslated} immersiveProgress={immersiveProgress} onImmersiveProgress={changeImmersiveProgress} manual={manual} setManual={setManual} audioStatus={state.audioStatus}
+      onEditLyrics={hasLyrics && state.lyricStatus === 'ready' ? fia.current : undefined} onEditFile={fia.external}
       lyricSource={state.lyricInfo?.source} navigation={panelNavigation} searchNavigation={searchNavigation} onSearchNavigate={navigateSearch} returnFocus={mainOpener.current} onVisualSettings={() => showVisualSettings()} canSegment={canSegment} onSegmentation={showSegmentation} onClose={() => { cancelSettingsOpening(); setPanel(false); }}/> : null}
     <DesktopBeatContext.Provider value={beat}>{visualSection !== null && DesktopVisualSettings ? <DesktopVisualSettings key={visualSection === 'background' ? 'background' : 'visual'} initialSection={visualSection} navigationSequence={visualNavigation} mode={mode} onMode={changeMode} model={visual} livePreviewSource={livePreviewSource}
       returnFocus={visualOpener.current} searchNavigation={searchNavigation} onSearchNavigate={navigateSearch} onClearSearchNavigation={() => setSearchNavigation(undefined)}
       canSegment={canSegment} onSegmentation={showSegmentation} onClose={() => { cancelSettingsOpening(); setVisualSection(null); }}/> : null}</DesktopBeatContext.Provider>
+    {fia.draft && DesktopFiaEditor ? <DesktopFiaEditor draft={fia.draft} theme={visual.mergedTheme} subtitleTheme={visual.subtitleTheme}
+      session={state.session} packet={state.lyricStatus === 'ready' ? state.lyricInfo : null}
+      playbackTime={runtime.playbackTime} disconnected={manual.enabled || !!state.connectionError}
+      close={() => { fia.close(); if (!settingsRequest.current) showSettings({ id: fia.draft?.original ? 'fia-external' : 'fia-current' }); }}/> : null}
     {segmentationOpen && DesktopSegmentationSettings ? <DesktopSegmentationSettings model={segmentation} returnFocus={segmentationOpener.current} onClose={closeSegmentation}/> : null}
     {notice ? <DesktopNotice text={notice.text}
       action={notice.target ? i18n.t('desktopLyrics.settings.noTimelineAction', { lng: 'zh-CN' }) : '关闭'} onAction={() => { state.setNotice(''); if (notice.target) navigateSettings(notice.target); }}/> : null}

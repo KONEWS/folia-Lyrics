@@ -64,6 +64,7 @@ export function exportDesktopVisualConfig(format: 'json' | 'code', options: Opti
     desktopSettingsTransparency: useDesktopPanelSettingsStore.getState().settingsTransparency,
     progressBarChorusMarker: usePlayerChromeSettingsStore.getState().progressBarChorusMarker,
     desktopScene: { id: useSceneSettingsStore.getState().sceneId, options: useSceneSettingsStore.getState().sceneOptions },
+    aiThemeWordColorsEnabled: theme.aiThemeWordColorsEnabled, aiThemeLyricsIconsEnabled: theme.aiThemeLyricsIconsEnabled,
     useCoverColorBg: theme.useCoverColorBg, staticMode: theme.staticMode,
     showSubtitleTranslation: t.showSubtitleTranslation, subtitleContentMode: t.subtitleContentMode,
     lyricsCustomFontFamily: t.lyricsCustomFont?.source === 'system' ? t.lyricsCustomFont.family : null };
@@ -116,6 +117,10 @@ export function importDesktopVisualConfig(text: string, options: Options): Deskt
     if (typeof config.desktopBackgroundEnabled === 'boolean') options.setBackgroundEnabled(config.desktopBackgroundEnabled);
     if (typeof config.desktopSettingsTransparency === 'number' && Number.isFinite(config.desktopSettingsTransparency)) useDesktopPanelSettingsStore.getState().setSettingsTransparency(config.desktopSettingsTransparency);
     if (typeof config.useCoverColorBg === 'boolean') useThemeSettingsStore.getState().handleToggleCoverColorBg(config.useCoverColorBg);
+    const colors = config.aiThemeWordColorsEnabled ?? config.aiThemeDecorationsEnabled;
+    const icons = config.aiThemeLyricsIconsEnabled ?? config.aiThemeDecorationsEnabled;
+    if (typeof colors === 'boolean') useThemeSettingsStore.getState().handleToggleAiThemeWordColors(colors);
+    if (typeof icons === 'boolean') useThemeSettingsStore.getState().handleToggleAiThemeLyricsIcons(icons);
     if (typeof config.staticMode === 'boolean') useThemeSettingsStore.getState().handleToggleStaticMode(config.staticMode);
     if (typeof config.progressBarChorusMarker === 'boolean') usePlayerChromeSettingsStore.getState().handleToggleProgressBarChorusMarker(config.progressBarChorusMarker);
     // Scenes belong to this desktop backup; upstream OBS configurations do not carry them.

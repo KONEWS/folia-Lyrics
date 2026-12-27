@@ -657,6 +657,9 @@ export const compressConfig = (config: any): string => {
     if (config.songThemeAutoSwitchEnabled !== undefined) minified.stas = config.songThemeAutoSwitchEnabled;
     if (config.songThemeAutoGenerateEnabled !== undefined) minified.stag = config.songThemeAutoGenerateEnabled;
     if (config.themeGenerationSource !== undefined) minified.tgs = config.themeGenerationSource;
+    if (config.aiThemeDecorationsEnabled !== undefined) minified.atd = config.aiThemeDecorationsEnabled;
+    if (config.aiThemeWordColorsEnabled !== undefined) minified.atwc = config.aiThemeWordColorsEnabled;
+    if (config.aiThemeLyricsIconsEnabled !== undefined) minified.atli = config.aiThemeLyricsIconsEnabled;
     if (config.followSystemTheme !== undefined) minified.fst = config.followSystemTheme;
     if (config.stageTrackPillMode !== undefined) minified.stp = config.stageTrackPillMode;
     if (config.stageTrackPillTimeoutSec !== undefined) minified.stpt = config.stageTrackPillTimeoutSec;
@@ -732,6 +735,7 @@ export const decompressConfig = (str: string): any => {
         || parsed.snt !== undefined
         || parsed.smb !== undefined
         || parsed.fst !== undefined
+        || parsed.atd !== undefined || parsed.atwc !== undefined || parsed.atli !== undefined
         // The now playing card's three keys. Listed like the rest so a hand-written JSON that only
         // carries the card is still recognised as the minified shape rather than falling through to
         // the long-name branch, where none of them is a valid key.
@@ -817,6 +821,9 @@ export const decompressConfig = (str: string): any => {
         if (parsed.stas !== undefined) decompressed.songThemeAutoSwitchEnabled = parsed.stas;
         if (parsed.stag !== undefined) decompressed.songThemeAutoGenerateEnabled = parsed.stag;
         if (parsed.tgs !== undefined) decompressed.themeGenerationSource = parsed.tgs;
+        if (parsed.atd !== undefined) decompressed.aiThemeDecorationsEnabled = parsed.atd;
+        if (parsed.atwc !== undefined) decompressed.aiThemeWordColorsEnabled = parsed.atwc;
+        if (parsed.atli !== undefined) decompressed.aiThemeLyricsIconsEnabled = parsed.atli;
         if (parsed.fst !== undefined) decompressed.followSystemTheme = parsed.fst;
         if (parsed.stp !== undefined) decompressed.stageTrackPillMode = parsed.stp;
         if (parsed.stpt !== undefined) decompressed.stageTrackPillTimeoutSec = parsed.stpt;
@@ -845,6 +852,7 @@ export const decompressConfig = (str: string): any => {
             'tiltTuning', 'dioramaTuning', 'monetBackgroundTuning', 'nomandBackgroundTuning', 'latentBackgroundTuning', 'soraBackgroundTuning', 'monetTuning',
             'pendoloTuning', 'sonnetTuning', 'smartBeat', 'temperaTuning', 'lumiereTuning', 'foliumParams',
             'urlBackgroundList', 'urlBackgroundSelectedId',
+            'aiThemeDecorationsEnabled', 'aiThemeWordColorsEnabled', 'aiThemeLyricsIconsEnabled',
             'songThemeAutoSwitchEnabled', 'songThemeAutoGenerateEnabled', 'themeGenerationSource', 'followSystemTheme',
             'stageTrackPillMode', 'stageTrackPillTimeoutSec', 'stageTrackPillOnHome',
             'libraryWallStackEdges',

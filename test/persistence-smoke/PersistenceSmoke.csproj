@@ -6,6 +6,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../native/AtomicJsonFile.cs" Link="AtomicJsonFile.cs"/>
+    <Compile Include="../../native/FiaFiles.cs" Link="FiaFiles.cs"/>
+    <Compile Include="../../native/WindowFiaEditor.cs" Link="WindowFiaEditor.cs"/>
     <Compile Include="../../native/WindowPersistence.cs" Link="WindowPersistence.cs"/>
     <Compile Include="../../native/Preferences.cs" Link="Preferences.cs"/>
     <Compile Include="../../native/LyricLibrary.cs" Link="LyricLibrary.cs"/>

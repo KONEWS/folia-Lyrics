@@ -49,6 +49,12 @@ export default function DesktopStudioGlobalSettings({ model, mode, onMode, onSeg
             <Row label={t('desktopVisual.staticMode')}>
                 <Toggle checked={model.staticMode} onChange={model.setStaticMode}/>
             </Row>
+            <Row label={t('options.aiThemeWordColors')} hint={t('options.aiThemeWordColorsDesc')}>
+                <Toggle checked={model.wordColors} onChange={model.setWordColors}/>
+            </Row>
+            <Row label={t('options.aiThemeLyricsIcons')} hint={t('options.aiThemeLyricsIconsDesc')}>
+                <Toggle checked={model.lyricsIcons} onChange={model.setLyricsIcons}/>
+            </Row>
             <Row label={t('options.progressBarChorusMarker')} hint={t('options.progressBarChorusMarkerDesc')}>
                 <Toggle checked={markChorus} onChange={toggleChorus}/>
             </Row>

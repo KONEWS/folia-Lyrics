@@ -15,7 +15,8 @@ const skin = locator => locator.evaluate((element, tokens) => {
   return { font: style.fontSize, line: style.lineHeight, radius: style.borderRadius, padding: style.padding,
     background: style.backgroundColor, image: style.backgroundImage, border: style.borderTopColor,
     borderStyle: style.borderTopStyle, borderWidth: style.borderTopWidth, shadow: style.boxShadow,
-    blur: style.backdropFilter, color: style.color, weight: style.fontWeight, before: getComputedStyle(element, '::before').display,
+    blur: style.backdropFilter, color: style.color, weight: style.fontWeight,
+    before: getComputedStyle(element, '::before').content === 'none' ? 'none' : getComputedStyle(element, '::before').display,
     tokens: Object.fromEntries(tokens.map(token => [token, style.getPropertyValue(token).trim()])) };
 }, tokens);
 // Await real finite CSS entry animations and transitions before comparing selected fills or screenshot pixels.
@@ -67,61 +68,65 @@ export async function verifySecondaryUi(page, song, output) {
     await selectedHover(primary, primary.getByRole('option', { selected: true }), 'primary-selection');
     phase = 'primary-readability'; await page.mouse.move(15, 110); await settle(page, primary);
     await secondaryStrongBackground(page, [
-      [primary.locator('[role=option]:not([aria-selected=true]) .custom-select-option-label').first(), 'primary'],
+      [primary.locator('[role=option][data-value="miro"] .custom-select-option-label').first(), 'primary'],
       [primary.locator('[role=option][aria-selected=true] .custom-select-option-label'), 'selected'],
     ], 'style-menu', output, samples);
     await secondaryScrollbars(page, primary, 'style-scrollbar', samples, { hidden: true, scroll: true });
     checks.push('actual style text and selected glyph pixels reach 4.5 contrast over white and black desktop backgrounds; hidden style scrollbars retain genuine wheel scrolling');
     await page.keyboard.press('Escape'); await primary.waitFor({ state: 'detached' });
-    phase = 'notice'; await emitVisual(page, 'notice', { text: '通知样式验证' }); const notice = page.locator('.desktop-notice'); await notice.waitFor();
+    phase = 'notice'; await emitVisual(page, 'notice', { text: '通知样式验证', target: { id: 'player-source' } }); const notice = page.locator('.desktop-notice'); await notice.waitFor();
     const noticeSkin = await record(notice, 'notice'), action = notice.getByRole('button', { name: '查看设置', exact: true });
     for (const key of ['radius', 'background', 'border', 'blur', 'color', 'shadow']) assert.equal(noticeSkin[key], primarySkin[key], `notice shares primary menu ${key}`);
     controlContract(await record(action, 'notice-action'), 'notice action');
     await page.screenshot({ path: `${output}/secondary-notice.png` });
     await action.focus(); await action.press('Enter'); await notice.waitFor({ state: 'detached' });
     const settings = page.locator('.control-panel'); await settings.waitFor();
+    await settings.getByRole('combobox', { name: '选择播放器' }).waitFor();
+    await settings.locator('[data-settings-section="transparency"]').scrollIntoViewIfNeeded();
     phase = 'settings-readability'; assert.equal((await record(settings, 'settings-panel')).radius, '15px');
     await secondaryStrongBackground(page, [[settings.locator('[data-settings-section="transparency"] .toggle > span'), 'primary'],
       [settings.locator('.settings-recovery-hint').first(), 'secondary']], 'settings', output, samples);
-    await secondaryScrollbars(page, settings, 'settings-scrollbar', samples, { scroll: true });
+    await secondaryScrollbars(page, settings.locator('.desktop-settings-scroll'), 'settings-scrollbar', samples, { scroll: true });
     checks.push('ordinary settings primary and explanatory text retain 4.5 composited contrast on strong backgrounds; its 7px scrollbar hides only arrow buttons and responds to wheel input');
     await page.locator('.desktop-topbar [data-settings-trigger]').click();
     checks.push('primary menus and notices share the glass surface and 12px/8px flat controls; keyboard activation opens settings and clears the notice');
 
-    phase = 'font-menu'; await openVisualSettings(page, 'common'); const font = desktopSelect(page, '字体');
-    controlContract(await record(font, 'font-trigger'), 'font trigger');
+    phase = 'intensity-menu'; const global = await openVisualSettings(page, 'global'); const intensity = desktopSelect(page, '动画强度');
+    controlContract(await record(intensity, 'intensity-trigger'), 'intensity trigger');
     phase = 'visual-readability'; const visual = visualDialog(page);
-    assert.equal((await record(visual, 'visual-panel')).radius, '15px');
-    await secondaryStrongBackground(page, [[visual.locator('.desktop-visual-heading h2'), 'primary'],
-      [visual.locator('.desktop-visual-heading p'), 'secondary']], 'visual-settings', output, samples);
-    await secondaryScrollbars(page, visual.locator('.desktop-visual-content'), 'visual-scrollbar', samples, { scroll: true });
+    assert.equal((await record(visual, 'visual-panel')).radius, '16px');
+    await secondaryStrongBackground(page, [[visual.locator('[data-studio-header] h2'), 'primary'],
+      [visual.getByRole('tab', { selected: false }).first(), 'secondary']], 'visual-settings', output, samples);
+    await secondaryScrollbars(page, global.locator('xpath=ancestor::*[contains(concat(" ",normalize-space(@class)," ")," st-scroll ")][1]'), 'visual-scrollbar', samples, { scroll: true });
     checks.push('visual settings titles and small descriptions keep 4.5 real pixel contrast, and the content scrollbar retains its visible track, thumb and wheel input');
-    phase = 'font-menu';
-    await font.focus(); await font.press('ArrowDown'); const fontMenu = page.getByRole('listbox', { name: '字体', exact: true }); await fontMenu.waitFor();
-    await page.waitForFunction(() => document.querySelector('[role=listbox][aria-label="字体"]')?.contains(document.activeElement));
-    const fontSkin = await record(fontMenu, 'font-menu'); assert.deepEqual(fontSkin.tokens, primarySkin.tokens);
-    await secondaryScrollbars(page, fontMenu, 'font-scrollbar', samples);
-    for (const key of ['radius', 'background', 'border', 'blur', 'color', 'shadow']) assert.equal(fontSkin[key], primarySkin[key]);
-    await selectedHover(fontMenu, fontMenu.getByRole('option', { selected: true }), 'font-selection');
-    await page.screenshot({ path: `${output}/secondary-font-menu.png` });
-    await page.keyboard.press('Escape'); await fontMenu.waitFor({ state: 'detached' }); assert(await font.evaluate(element => element === document.activeElement));
-    checks.push('the common font dropdown inherits primary menu tokens, persistent selected hover and keyboard focus restoration');
+    phase = 'intensity-menu';
+    await intensity.scrollIntoViewIfNeeded(); await visualFrame(page); await intensity.focus(); await intensity.press('ArrowDown'); const intensityMenu = page.getByRole('listbox', { name: '动画强度', exact: true }); await intensityMenu.waitFor();
+    await page.waitForFunction(() => document.querySelector('[role=listbox][aria-label="动画强度"]')?.contains(document.activeElement));
+    const intensitySkin = await record(intensityMenu, 'intensity-menu'); assert.deepEqual(intensitySkin.tokens, primarySkin.tokens);
+    await secondaryScrollbars(page, intensityMenu, 'intensity-scrollbar', samples);
+    for (const key of ['radius', 'background', 'border', 'blur', 'color', 'shadow']) assert.equal(intensitySkin[key], primarySkin[key]);
+    await selectedHover(intensityMenu, intensityMenu.getByRole('option', { selected: true }), 'intensity-selection');
+    await page.screenshot({ path: `${output}/secondary-intensity-menu.png` });
+    await page.keyboard.press('Escape'); await intensityMenu.waitFor({ state: 'detached' }); assert(await intensity.evaluate(element => element === document.activeElement));
+    checks.push('the global intensity dropdown inherits primary menu tokens, persistent selected hover and keyboard focus restoration');
 
     const section = await openVisualSettings(page, 'visualizer');
-    phase = 'tempera-mount'; await section.locator('[data-visual-mode="tempera"]').click(); await waitVisual(page, { mode: 'tempera' });
-    phase = 'asset-open'; await section.locator('[data-visualizer-settings="tempera"]').getByRole('button', { name: '添加图片', exact: true }).click();
+    phase = 'tempera-mount'; await page.locator('[data-style-shelf] [role="radio"][data-value="tempera"]').click(); await waitVisual(page, { mode: 'tempera' });
+    phase = 'asset-open'; await section.locator('[data-visualizer-settings="tempera"]').getByRole('button', { name: '添加图片', exact: true }).locator('..').click();
     const images = page.getByRole('dialog', { name: '画布图片', exact: true }); await images.waitFor();
     assert(await images.evaluate(element => !element.closest('.desktop-lyrics')), 'the original asset dialog really portals to body');
-    phase = 'asset-readability'; assert.equal((await record(images, 'asset-dialog')).radius, '15px');
+    phase = 'asset-readability'; assert.equal((await record(images, 'asset-dialog')).radius, '16px');
     await secondaryStrongBackground(page, [[images.locator('h2'), 'primary'],
       [images.locator('p').first(), 'secondary'], [images.locator('p.opacity-50').first(), 'empty-pool-hint'],
       [images.locator('p.opacity-50').last(), 'drop-hint'], [images.locator('span.opacity-60'), 'pool-count']], 'asset-dialog', output, samples);
-    await secondaryScrollbars(page, images, 'asset-scrollbar', samples);
-    checks.push('body-portalled asset titles and descriptions retain 4.5 actual composited contrast over strong backgrounds and inherit the 15px surface and visible arrowless scrollbar');
+    await secondaryScrollbars(page, images.locator('.overflow-y-auto').first(), 'asset-scrollbar', samples);
+    checks.push('body-portalled asset titles and descriptions retain 4.5 actual composited contrast over strong backgrounds and inherit the kit 16px surface and visible arrowless scrollbar');
     const importButton = images.getByRole('button', { name: '导入备份', exact: true });
-    controlContract(await record(importButton, 'asset-import-trigger'), 'asset import trigger');
+    const importSkin = await record(importButton, 'asset-import-trigger');
+    assert.equal(importSkin.font, '12px'); assert.equal(importSkin.borderStyle, 'solid');
+    assert.equal(await importButton.getAttribute('aria-haspopup'), 'menu');
     phase = 'asset-menu'; await importButton.focus(); await importButton.press('Enter'); const imported = images.getByRole('menu'); await imported.waitFor();
-    await page.waitForFunction(() => document.querySelector('.desktop-visual-asset-dialog [role=menu]')?.classList.contains('desktop-glass-menu'));
+    await page.waitForFunction(() => document.querySelector('.desktop-visual-sheet [role=menu]')?.classList.contains('desktop-glass-menu'));
     const assetSkin = await record(imported, 'asset-import-menu'); assert.deepEqual(assetSkin.tokens, primarySkin.tokens);
     for (const key of ['radius', 'background', 'border', 'blur', 'color', 'shadow']) assert.equal(assetSkin[key], primarySkin[key], `body menu shares ${key}`);
     controlContract(await record(imported.getByRole('menuitem').first(), 'asset-import-option'), 'asset import option');
@@ -133,7 +138,7 @@ export async function verifySecondaryUi(page, song, output) {
     await page.waitForFunction(() => document.body.classList.contains('desktop-visual-solid'));
     for (const [locator, context] of [[images, 'solid-asset'], [imported, 'solid-body-menu']]) {
       const value = await record(locator, context); assert.equal(value.blur, 'none');
-      const expected = await locator.evaluate(element => { const probe = document.createElement('i'); probe.style.background = 'var(--desktop-glass-base)'; element.append(probe); const color = getComputedStyle(probe).backgroundColor; probe.remove(); return color; });
+      const expected = await locator.evaluate(element => { const probe = document.createElement('i'); probe.style.background = element.classList.contains('st-window') ? 'var(--st-win)' : 'var(--desktop-glass-base)'; element.append(probe); const color = getComputedStyle(probe).backgroundColor; probe.remove(); return color; });
       assert.equal(value.background, expected);
     }
     phase = 'high-contrast'; await emitVisual(page, 'appearance', { acrylic: false, solid: true, highContrast: true });
@@ -179,8 +184,8 @@ export async function verifySecondaryUi(page, song, output) {
   } finally {
     await page.emulateMedia({ forcedColors: 'none' });
     await emitVisual(page, 'appearance', { acrylic: false, solid: false, highContrast: false });
-    const assetClose = page.locator('.desktop-visual-asset-dialog > [role=dialog] > button');
-    if (await assetClose.count()) { await assetClose.first().click(); await page.locator('.desktop-visual-asset-dialog').waitFor({ state: 'detached' }); }
+    const assetClose = page.locator('.desktop-visual-sheet > [role=dialog] header [aria-label="关闭"]');
+    if (await assetClose.count()) { await assetClose.first().click(); await page.locator('.desktop-visual-sheet').waitFor({ state: 'detached' }); }
     await closeVisualSettings(page); phase = 'viewport-restore'; await page.setViewportSize(viewport);
     if (await desktopSelect(page, '歌词样式').getAttribute('data-value') !== mode) {
       phase = 'return-mode'; const menu = await openDesktopMenu(page, '歌词样式'); await menu.locator(`[data-value="${mode}"]`).click(); await waitVisual(page, { mode });
@@ -196,8 +201,8 @@ export async function verifySecondaryCoverContrast(page, output) {
   try {
     await openVisualSettings(page, 'common'); const visual = visualDialog(page); await settle(page, visual);
     assert(await page.locator('.desktop-lyrics').evaluate(element => element.classList.contains('cover-theme')));
-    await secondaryStrongBackground(page, [[visual.locator('.desktop-visual-heading h2'), 'primary'],
-      [visual.locator('.desktop-visual-heading p'), 'secondary'], [visual.getByRole('tab', { selected: true }), 'selected']], 'cover-visual-settings', output, samples);
+    await secondaryStrongBackground(page, [[visual.locator('[data-studio-header] h2'), 'primary'],
+      [visual.getByRole('tab', { selected: false }).first(), 'secondary'], [visual.getByRole('tab', { selected: true }), 'selected']], 'cover-visual-settings', output, samples);
     return { checks: ['the actual decoded SMTC cover palette retains 4.5 real pixel contrast on every sampled primary, explanatory and selected text line over white and black desktop backgrounds'], samples };
   } catch (error) {
     await writeFile(`${output}/secondary-cover-failure.json`, JSON.stringify({ samples, error: String(error) }, null, 2)); throw error;

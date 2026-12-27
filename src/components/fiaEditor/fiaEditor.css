@@ -1,0 +1,163 @@
+/* Share the studio's header, surface colours and focus treatment in the wide editor sheet. */
+[data-desktop-fia] [data-folia-sheet] > [aria-hidden] { backdrop-filter: blur(20px); }
+[data-desktop-fia] header {
+    align-items: center;
+    padding: 11px 16px 11px 24px;
+    border-bottom: 1px solid var(--st-line);
+}
+[data-desktop-fia] header > div:first-child { display: flex; align-items: center; gap: 14px; }
+[data-desktop-fia] header h2 { flex: none; font-size: 18px; }
+[data-desktop-fia] header h2 svg { color: var(--st-accent); }
+[data-desktop-fia] header p { min-width: 0; margin: 0; }
+[data-desktop-fia] footer { padding-inline: 24px; }
+[data-desktop-fia] :is(button, input):focus-visible { outline-color: var(--st-accent); outline-offset: 2px; }
+[data-desktop-fia] button:enabled { cursor: pointer; }
+.fia-phrases, .fia-timeline > .st-scroll { background: var(--st-card); border-radius: 12px; }
+.fia-phrases button { border-radius: 8px; }
+.fia-phrases button[aria-pressed=true], .fia-transport button[aria-pressed=true],
+.fia-time-fields button[aria-pressed=true], .fia-timeline > div:first-child button[aria-pressed=true] {
+    color: var(--st-accent);
+    background: color-mix(in srgb, var(--st-accent) 13%, transparent);
+}
+.fia-phrases button[aria-pressed=true] span { opacity: 1; }
+.fia-selected {
+    background: color-mix(in srgb, var(--st-accent) 28%, var(--st-card));
+    color: var(--st-t1);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--st-accent) 75%, transparent);
+}
+.fia-transport svg:is(.lucide-play, .lucide-pause) { fill: currentColor; }
+.fia-head { box-shadow: 0 0 0 1px color-mix(in srgb, var(--st-win) 55%, transparent); }
+.fia-strip button[data-phrase] { cursor: grab; }
+.fia-strip button[data-phrase]:active { cursor: grabbing; }
+.fia-original > div button { max-width: 100%; overflow-wrap: anywhere; }
+.fia-original > button {
+    max-height: 4.5em;
+    overflow-y: auto;
+    font-family: var(--fia-translation-font);
+    font-weight: var(--fia-translation-weight);
+}
+.fia-original > div {
+    padding-block: 2px;
+    font-family: var(--fia-font);
+    font-weight: var(--fia-weight);
+}
+.fia-time-fields label:focus-within, .fia-original > label:focus-within,
+.fia-selection input:not([type]):focus { box-shadow: 0 0 0 1px var(--st-accent); }
+[data-desktop-fia] .fia-selection input:focus { outline: none; }
+.fia-original > label:focus-within input:focus { box-shadow: none; }
+.fia-zoom { flex-shrink: 0; }
+
+/* Keep the time ruler and both drag lanes within reach on high-DPI desktop windows. */
+@media (max-height: 720px) {
+    [data-folia-sheet]:has([data-ponder="fia-editor"]) { padding: 8px; }
+    [data-ponder="fia-editor"] > header { padding: 5px 12px 5px 16px; }
+    [data-desktop-fia] header h2 { font-size: 16px; }
+    [data-ponder="fia-editor"] > .st-scroll { padding: 6px 14px 8px; }
+    [data-ponder="fia-editor"] > footer { padding: 6px 12px; }
+    .fia-workspace { margin-top: 0; gap: 12px; }
+    .fia-phrases { height: clamp(140px, 100dvh - 290px, 310px); }
+    .fia-phrases button { padding: 8px; gap: 6px; }
+    .fia-selection { gap: 4px; padding: 0; }
+    .fia-time-fields, .fia-transport { gap: 5px; }
+    .fia-time-fields label, .fia-time-fields button, .fia-transport button {
+        padding: 4px 8px;
+        font-size: 12px;
+    }
+    .fia-time-fields input { width: 60px; }
+    .fia-transport button { height: 30px; }
+    .fia-transport button:has(> svg:only-child) { width: 30px; padding: 0; }
+    .fia-original { padding: 0; }
+    .fia-original > div { font-size: 21px; line-height: 1.35; }
+    .fia-original > :is(label, button, input) { margin-top: 4px; padding-block: 2px; font-size: 14px; }
+    .fia-timeline { margin-top: 8px; }
+    .fia-timeline > div:first-child { padding-bottom: 2px; }
+    .fia-strip { height: 122px; }
+    .fia-strip [data-phrase] { top: 76px; height: 34px; }
+    .fia-strip [data-word="-1"] { top: 46px; height: 26px; }
+}
+
+@media (min-width: 580px) and (max-width: 900px) {
+    .fia-workspace { grid-template-columns: minmax(130px, 1fr) minmax(0, 3fr); }
+    .fia-phrases button { flex-direction: column; align-items: stretch; gap: 1px; }
+}
+
+@media (max-width: 820px) {
+    .fia-zoom { width: 150px; }
+    .fia-guide { font-size: 11px; }
+}
+
+@media (max-width: 660px) {
+    .fia-time-fields label { padding-inline: 5px; gap: 4px; }
+    .fia-time-fields input { width: 54px; }
+}
+
+@media (max-width: 579px) {
+    [data-desktop-fia] [data-folia-sheet] { padding: 6px; }
+    [data-desktop-fia] header { gap: 6px; padding: 4px 8px 4px 12px; }
+    [data-desktop-fia] header h2 { font-size: 14px; gap: 6px; }
+    [data-desktop-fia] header > div:first-child { gap: 8px; }
+    [data-ponder="fia-editor"] > .st-scroll { padding: 8px 10px; }
+    [data-desktop-fia] footer { padding: 6px 10px; gap: 5px; }
+    [data-desktop-fia] footer > div { flex-basis: 100%; font-size: 11px; line-height: 15px; }
+    .fia-workspace { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .fia-phrases { height: auto; display: flex; overflow-x: auto; gap: 4px; padding: 4px; }
+    .fia-phrases button { flex: none; width: auto; max-width: 70%; padding: 5px 8px; font-size: 12px; }
+    .fia-phrases button span:first-child { flex-shrink: 0; }
+    .fia-zoom { width: min(140px, 38vw); }
+    .fia-zoom output { width: 32px; font-size: 11px; }
+    .fia-timeline > div:first-child { gap: 5px; }
+    .fia-timeline > div:first-child > output { font-size: 12px; }
+}
+
+@media (max-width: 399px) {
+    [data-desktop-fia] header h2 svg { display: none; }
+    .fia-timeline > div:first-child > svg { display: none; }
+    .fia-original > label input { width: 54%; }
+}
+
+@media (max-height: 480px) {
+    .fia-selection label > input[type="text"], .fia-selection label > input:not([type]) { padding-block: 2px; }
+    .fia-original > div { max-height: 62px; }
+    .fia-original > button { max-height: 3em; }
+}
+
+/* Keep a visible selection and playhead when Windows removes colour and shadows. */
+.desktop-lyrics.high-contrast [data-desktop-fia] .st-window {
+    --st-t1: CanvasText !important;
+    --st-t2: CanvasText !important;
+    --st-accent: CanvasText !important;
+    --st-on-accent: Canvas !important;
+    --st-win: Canvas !important;
+    --st-card: Canvas !important;
+    border: 1px solid CanvasText;
+    box-shadow: none;
+}
+.desktop-lyrics.high-contrast [data-desktop-fia] :is(button, input:not([type=range])) {
+    background: ButtonFace;
+    color: ButtonText;
+    border: 1px solid ButtonText;
+}
+.desktop-lyrics.high-contrast [data-desktop-fia] button[aria-pressed=true] {
+    color: HighlightText;
+    background: Highlight;
+    outline: 1px solid HighlightText;
+    outline-offset: -3px;
+}
+.desktop-lyrics.high-contrast [data-desktop-fia] :is(input, button):focus-visible {
+    outline: 2px solid CanvasText;
+    outline-offset: 1px;
+}
+.desktop-lyrics.high-contrast [data-desktop-fia] .fia-head { box-shadow: 0 0 0 1px Canvas; }
+@media (forced-colors: active) {
+    [data-desktop-fia] .st-window, [data-desktop-fia] :is(input, button) { border: 1px solid ButtonText; }
+    [data-desktop-fia] button[aria-pressed=true] {
+        background: Highlight;
+        color: HighlightText;
+        forced-color-adjust: none;
+    }
+    [data-desktop-fia] .fia-zoom input { appearance: auto; }
+    .fia-head, .fia-head > span { background: CanvasText; forced-color-adjust: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    [data-desktop-fia] button { transition: none; scale: none; }
+}

@@ -28,8 +28,8 @@ try {
     await page.goto(`http://127.0.0.1:${server.address().port}/desktop.html`);
     await page.locator('.waiting-screen h1').waitFor();
     await page.evaluate(() => {
-        window.__foliaEmit('session', { key: 'posters', title: 'posters', artist: 'Folia', source: 'Preview', playing: false, position: 36, duration: 100, rate: 1, hasTimeline: true, sources: [], sessionId: 'posters', controls: { toggle: true } });
-        window.__foliaEmit('lyrics', { key: 'posters', title: 'posters', artist: 'Folia', format: 'lrc', content: '[00:01.000]歌词样式\n[00:33.000]让音乐成为画面\n[00:42.000]下一句歌词', source: 'Preview' });
+        window.__foliaEmit('session', { key: 'posters', title: 'Folia', artist: 'Folia', source: 'Preview', playing: false, position: 36.42, duration: 100, rate: 1, hasTimeline: true, sources: [], sessionId: 'posters', controls: { toggle: true } });
+        window.__foliaEmit('lyrics', { key: 'posters', title: 'Folia', artist: 'Folia', format: 'lrc', content: '[00:01.000]歌词样式\n[00:33.000]让音乐成为画面\n[00:37.000]下一句歌词', source: 'Preview' });
     });
     await page.locator('.waiting-screen').waitFor({ state: 'detached' });
     await openDesktopMenu(page, '歌词样式');
@@ -63,10 +63,13 @@ try {
         if (!selected.length) throw new Error(`Unknown visualizer mode: ${selectedMode}`);
         for (const mode of selected) {
             await studio.locator(`[role="radio"][data-value="${mode}"]`).click();
+            // Freeze Miro on a readable phrase instead of catching a page turn on slow renderers.
+            if (mode === 'miro') await studio.getByRole('button', { name: '实时', exact: true }).click();
             await page.waitForTimeout(mode === 'machi' ? 8000 : 2000);
             const box = studio.locator('section div[style*="aspect-ratio"]').first();
-            await box.evaluate(element => element.querySelectorAll('button,[role="group"]').forEach(node => { node.style.visibility = 'hidden'; }));
-            await box.screenshot({ path: resolve(output, `${mode}.png`), timeout: 60000 });
+            await box.screenshot({ path: resolve(output, `${mode}.png`), timeout: 60000,
+                style: '[data-ponder="vis-playground"] section div[style*="aspect-ratio"] :is(button,[role="group"]) { visibility:hidden !important }' });
+            if (mode === 'miro') await studio.getByRole('button', { name: '内置', exact: true }).click();
             console.log(`Captured ${mode}`);
         }
     }

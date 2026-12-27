@@ -86,6 +86,7 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     assertDynamicModes(modes); assert(!modes.some(mode => mode.value === 'still'));
     assert.equal(modes.filter(mode => mode.value === 'metaphor' && mode.label === '隐喻').length, 1);
     assert.equal(modes.filter(mode => mode.value === 'tune' && mode.label === '调谐').length, 1);
+    assert.equal(modes.filter(mode => mode.value === 'miro' && mode.label === '米偌').length, 1);
     assert.equal(await grid.locator('[role="radio"][data-value="still"]').count(), 1);
     let withPanel = 0, withoutPanel = 0;
     for (const mode of [...modes, { value: 'still', label: '静止' }]) {
@@ -117,6 +118,12 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     await setTab('visualizer');
     await chooseStyle('nebbia');
     const nebbia = panel.locator('[data-visualizer-settings="nebbia"]');
+    const directWrite = nebbia.getByRole('switch', { name: '直接手写', exact: true });
+    await directWrite.click();
+    await waitVisual(page, { 'visualizerTunings.nebbia.directWrite': true });
+    await nebbia.getByRole('slider', { name: '淡出', exact: true }).waitFor();
+    await directWrite.click();
+    await waitVisual(page, { 'visualizerTunings.nebbia.directWrite': false });
     await nebbia.getByRole('button', { name: '雪夜街道', exact: true }).click();
     await nebbia.getByRole('button', { name: '融雪', exact: true }).click();
     await waitVisual(page, { 'visualizerTunings.nebbia.behind': 'snowNight', 'visualizerTunings.nebbia.glass': 'snow' });
@@ -133,19 +140,82 @@ export async function verifyDesktopVisualSettings(page, song, output) {
       assert.equal(await control.getAttribute('aria-checked'), String(!enabled));
       await control.click();
       await waitVisual(page, { 'background.transparent': !enabled });
-      await waitForGlass(!enabled);
     };
     await waitForGlass(true);
     await closeVisualSettings(page);
     await page.locator('.desktop-stage [data-visualizer-style][inert]').waitFor({ state: 'detached' });
     await page.screenshot({ path: `${output}/nebbia-snow-glass.png` });
     await toggleBackground(true);
+    await waitForGlass(false);
     await closeVisualSettings(page);
     await page.screenshot({ path: `${output}/nebbia-snow-night.png` });
     await toggleBackground(false);
+    await waitForGlass(true);
     await setTab('visualizer');
     await visualDialog(page).getByRole('button', { name: '默认', exact: true }).click();
     checks.push('Nebbia renders snowy street and melting glass in opaque and transparent modes and restores background preferences');
+    stage = 'miro';
+    await chooseStyle('miro');
+    const miro = panel.locator('[data-visualizer-settings="miro"]');
+    const miroSwitch = name => miro.getByRole('switch', { name, exact: true });
+    const mix = miro.getByRole('slider', { name: '主题色占比', exact: true });
+    await miroSwitch('雾笺 · 雪夜街道').click();
+    await waitVisual(page, { 'visualizerTunings.miro.snowNight': true });
+    await miro.getByText(/纸面和雪夜已隐藏/).waitFor();
+    // The settings kit disables a whole row with inert, including its range and readout.
+    const mixDisabled = () => mix.evaluate(input => Boolean(input.closest('[inert]')));
+    assert(await mixDisabled());
+    // Inspect the live stage, not the always-opaque studio preview.
+    const miroStage = page.locator('.desktop-stage [data-visualizer-style="miro"]:not([inert])');
+    const checkMiroPaper = async alpha => {
+      await page.waitForFunction(({ surface, alpha }) => {
+        const canvas = surface.querySelector('canvas.pointer-events-none');
+        return canvas?.width > 0 && canvas.getContext('2d')?.getImageData(2, 2, 1, 1).data[3] === alpha;
+      }, { surface: await miroStage.elementHandle(), alpha });
+    };
+    await checkMiroPaper(0);
+    await toggleBackground(true);
+    await closeVisualSettings(page);
+    await miroStage.locator('canvas.opacity-70').waitFor();
+    await page.waitForFunction(surface => {
+      const street = surface.querySelector('canvas.opacity-70');
+      if (street?.style.visibility !== 'visible') return false;
+      const gl = street.getContext('webgl2');
+      return gl && Boolean(gl.getParameter(gl.CURRENT_PROGRAM));
+    }, await miroStage.elementHandle());
+    await page.screenshot({ path: `${output}/miro-snow-night.png` });
+    await setTab('visualizer');
+    await miroSwitch('雾笺 · 雪夜街道').click();
+    await waitVisual(page, { 'visualizerTunings.miro.snowNight': false });
+    await miroStage.locator('canvas.opacity-70').waitFor({ state: 'detached' });
+    await checkMiroPaper(255);
+    await closeVisualSettings(page);
+    await page.screenshot({ path: `${output}/miro-paper.png` });
+    await toggleBackground(false);
+    await checkMiroPaper(0);
+    await setTab('visualizer');
+    await miroSwitch('雾笺 · 雪夜街道').click();
+    await waitVisual(page, { 'visualizerTunings.miro.snowNight': true });
+    checks.push('Miro paints its snow scene and opaque paper only when the desktop background is enabled');
+    await miroSwitch('背景透明').click();
+    await waitVisual(page, { 'visualizerTunings.miro.snowNight': false, 'visualizerTunings.miro.transparent': true });
+    assert.equal(await mixDisabled(), false);
+    assert.equal(await miro.getByText(/纸面和雪夜已隐藏/).count(), 0);
+    await miroSwitch('主歌词与译文互换').click();
+    await miroSwitch('关键字着色').click();
+    await mix.press('Home');
+    await waitVisual(page, { 'visualizerTunings.miro.themeColorMix': 0, 'visualizerTunings.miro.swapTranslation': true,
+      'visualizerTunings.miro.keywordColors': false });
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('miro_tuning'))), (await readVisual(page)).visualizerTunings.miro);
+    await visualDialog(page).getByRole('button', { name: '默认', exact: true }).click();
+    await waitVisual(page, { 'visualizerTunings.miro.transparent': false, 'visualizerTunings.miro.themeColorMix': 1,
+      'visualizerTunings.miro.swapTranslation': false, 'visualizerTunings.miro.keywordColors': true });
+    await miroSwitch('雾笺 · 雪夜街道').evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await page.mouse.move(20, 20);
+    await visualFrame(page);
+    await page.screenshot({ path: `${output}/miro-studio.png` });
+    checks.push('Miro theme mix, subtitle swap, colours and mutually exclusive backdrops reach the active renderer and reset');
+    stage = 'registry-cards';
     await chooseStyle('metaphor');
     const metaphorPanel = panel.locator('[data-visualizer-settings="metaphor"]');
     const metaphorBefore = (await readVisual(page)).visualizerTunings.metaphor;
@@ -378,7 +448,7 @@ async function verifyStudio(page, output, checks) {
     await studio.getByRole('button', { name: '默认', exact: true }).click();
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('lumiere_tuning') || '{}').lightIntensity === 1);
     await page.screenshot({ path: output + '/upstream-studio-wide.png' });
-    checks.push('the upstream studio owns the two-column preview, 20 style choices, five tabs, and saved style reset');
+    checks.push('the upstream studio owns the two-column preview, 21 style choices, five tabs, and saved style reset');
     await studio.getByRole('radio', { name: '流光', exact: true }).click();
     const clock = await page.evaluate(() => window.__foliaReadVisualizerProps().currentTime.get());
     await studio.getByRole('button', { name: '实时', exact: true }).click();

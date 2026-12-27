@@ -13,6 +13,7 @@ MediaClockChecks.Run(Check);
 PreferenceChecks.Run(Check);
 await MetadataChecks.Run(Check);
 await SourceSwitchChecks.Run(Check);
+await SeekChecks.Run(Check);
 
 foreach (var action in new[] { "play", "pause", "previous", "next" })
 {
@@ -152,6 +153,8 @@ sealed class FakeTarget : IMediaControlTarget
     private CancellationToken receivedToken;
     public bool TokenCancelled => receivedToken.IsCancellationRequested;
     public Exception? Failure;
+    public Func<CancellationToken, Task<bool>>? OnSeek;
+    public TimeSpan? LastPosition;
     public Task? ReadGate;
     public MediaCapabilities Caps = new(true, true, true, true, true);
     public List<string> Sent = [];
@@ -171,5 +174,12 @@ sealed class FakeTarget : IMediaControlTarget
         token.ThrowIfCancellationRequested();
         if (Failure is not null) throw Failure;
         Sent.Add(action); return Task.FromResult(Accepted);
+    }
+    public Task<bool> Seek(TimeSpan position, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        Sent.Add("seek");
+        LastPosition = position;
+        return OnSeek?.Invoke(token) ?? Task.FromResult(Accepted);
     }
 }
