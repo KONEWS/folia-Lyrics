@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { desktopSettingsPanel } from './desktop-segmentation-actions.mjs';
 import { verifyOfflineFiaTimeline } from './verify-fia-timeline.mjs';
-import { secondaryStrongBackground } from './secondary-contrast-fixture.mjs';
+import { captureDesktopSurface, secondaryStrongBackground } from './secondary-contrast-fixture.mjs';
 
 // Validate the actual editor against isolated player and file-dialog replies.
 export async function verifyDesktopFia(page, base, output) {
-    page.setDefaultTimeout(10000);
+    page.setDefaultTimeout(10_000);
+    page.setDefaultNavigationTimeout(60_000);
     const song = { ...base, key: 'fia-current', position: 1.2, controls: { ...base.controls, seek: true } };
     const file = {
         format: 'folia-lyricdata', version: 1, song: { title: '独立示例' }, offsetMs: 200,
@@ -105,7 +106,7 @@ export async function verifyDesktopFia(page, base, output) {
     assert.equal(await dirty(), true);
     const currentWord = dialog.locator('button[aria-current="time"][aria-pressed="true"]');
     assert.equal(await currentWord.evaluate(el => getComputedStyle(el).backgroundColor), await word.evaluate(el => getComputedStyle(el).backgroundColor));
-    await page.screenshot({ path: output + '/fia-editor.png' });
+    await captureDesktopSurface(page, output + '/fia-editor.png');
     // A cover arriving after opening the sheet should recolour every control without losing the draft.
     const accent = () => dialog.evaluate(el => {
         const style = getComputedStyle(el);
@@ -146,12 +147,12 @@ export async function verifyDesktopFia(page, base, output) {
     assert.notEqual(green.head, initial.head);
     assert.equal(await correction.inputValue(), '测试');
     assert.equal(await end.inputValue(), '2300');
-    await page.screenshot({ path: output + '/fia-cover.png' });
+    await captureDesktopSurface(page, output + '/fia-cover.png');
     await reply('appearance', { acrylic: false, solid: true, highContrast: true });
     await page.locator('.high-contrast').waitFor();
     assert.equal(await panelOpacity(), 1);
     assert(await word.evaluate(el => getComputedStyle(el).outlineStyle !== 'none'));
-    await page.screenshot({ path: output + '/fia-contrast.png' });
+    await captureDesktopSurface(page, output + '/fia-contrast.png');
     await reply('appearance', { acrylic: false, solid: false, highContrast: false });
     await page.locator('.high-contrast').waitFor({ state: 'detached' });
     assert.equal(await panelOpacity(), 0.75);
@@ -250,7 +251,7 @@ export async function verifyDesktopFia(page, base, output) {
     await button('修改整句内容').click();
     assert.equal(await text.inputValue(), '独立编辑', 'a timeline click commits the whole line');
     await page.setViewportSize({ width: 650, height: 460 });
-    await page.screenshot({ path: output + '/fia-small.png' });
+    await captureDesktopSurface(page, output + '/fia-small.png');
     const lane = await dialog.locator('[data-phrase="0"][data-word="0"]').boundingBox();
     const footer = await dialog.locator('footer').boundingBox();
     assert(lane.y + lane.height <= footer.y, 'the timeline is visible above the footer in a compact window');

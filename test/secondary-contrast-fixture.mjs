@@ -13,6 +13,12 @@ let getContrastRatio;
 try { ({ getContrastRatio } = await import(colorsUrl)); } finally { colorLoader.deregister(); }
 const rgb = pixel => `rgb(${pixel[0]}, ${pixel[1]}, ${pixel[2]})`;
 
+// SwiftShader may still be compositing the frosted surface after fonts are ready.
+// Use the renderer screenshot budget here without lengthening input or focus assertions.
+export function captureDesktopSurface(page, path) {
+    return page.screenshot({ path, timeout: 90_000 });
+}
+
 // Hide only glyph paint for a second real screenshot; backgrounds, selected fills, layout and blur remain unchanged.
 async function textContrast(page, entries, context, output, samples) {
   const metadata = [];
@@ -36,14 +42,14 @@ async function textContrast(page, entries, context, output, samples) {
     assert(value.bounds.width > 0 && value.bounds.height > 0, `${context}/${role}: real text has a visible rectangle`);
     metadata.push({ locator, role, ...value });
   }
-  const before = PNG.sync.read(await page.screenshot({ path: `${output}/secondary-readable-${context}.png` }));
+  const before = PNG.sync.read(await captureDesktopSurface(page, `${output}/secondary-readable-${context}.png`));
   let background;
   try {
     for (const { locator } of metadata) await locator.evaluate(element => {
       // The kit transitions color on hover. Suppress glyph paint directly so a half-faded label cannot become the backdrop.
       element.style.setProperty('-webkit-text-fill-color', 'transparent', 'important'); element.style.setProperty('text-shadow', 'none', 'important');
     });
-    await visualFrame(page); background = PNG.sync.read(await page.screenshot({ path: `${output}/secondary-backdrop-${context}.png` }));
+    await visualFrame(page); background = PNG.sync.read(await captureDesktopSurface(page, `${output}/secondary-backdrop-${context}.png`));
   } finally {
     for (const value of metadata) await value.locator.evaluate((element, previous) => {
       for (const [property, value, priority] of [['-webkit-text-fill-color', previous.previousColor, previous.colorPriority],

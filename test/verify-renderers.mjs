@@ -406,7 +406,7 @@ try {
         recentCommands: window.__foliaCommands?.slice(-15) };
     });
     await writeFile(`${output}/failure-state.json`, JSON.stringify(diagnostic, null, 2));
-    await page.screenshot({ path: `${output}/failure.png`, timeout: 10000 });
+    await page.screenshot({ path: `${output}/failure.png`, timeout: 90_000 });
     console.error('FAIL desktop state', JSON.stringify(diagnostic));
   } catch (diagnosticError) { console.error('Failure diagnostics unavailable:', String(diagnosticError)); }
   throw error;
