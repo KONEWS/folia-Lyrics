@@ -118,6 +118,10 @@ export async function waitForStudioStyle(page, mode) {
 
 // Use genuine pointer input and keep the pointer held while the settings draft changes.
 export async function dragVisualRange(page, range, fraction, whileHeld) {
+  // A style switch shows a temporary status row. When it disappears, the shelf resizes and the slider
+  // can move by more than its height between hover and mouse down. Let ResizeObserver finish first.
+  await page.locator('[data-studio-toolbar] .desktop-visual-service-feedback').waitFor({ state: 'detached' });
+  await visualFrame(page);
   // A just-enabled row may still be clipped by its unfolding group, even when the input has a full-size box.
   // The tab and its nested style panel also slide in independently, moving the thumb under the pointer.
   const thumb = await range.evaluate(async input => {
@@ -145,12 +149,16 @@ export async function dragVisualRange(page, range, fraction, whileHeld) {
   assert(drag.ownsPointer, 'the visible slider owns the pointer');
   await page.mouse.down();
   try {
+    assert(await range.evaluate(input => input.matches(':active')), 'mouse down reached the slider');
     await page.mouse.move(drag.x, drag.y, { steps: 8 });
     await visualFrame(page);
     const value = Number(await range.inputValue());
     if (whileHeld) await whileHeld(value);
-    await page.mouse.up(); await visualFrame(page); return value;
-  } finally { await page.mouse.up(); }
+    return value;
+  } finally {
+    await page.mouse.up();
+    await visualFrame(page);
+  }
 }
 
 export async function readVisualCache(page, prefix) {
