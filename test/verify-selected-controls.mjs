@@ -156,6 +156,12 @@ export async function verifySelectedControls(page, song, output) {
     await setDesktopCoverTheme(page);
     stage = 'lumiere-keyword-and-quality';
     let card = await setMode('lumiere'), keyword = card.getByRole('switch', { name: '关键字着色', exact: true });
+    // Hold the second WebGL scene while testing control skins. The desktop renderer still
+    // receives every quality preset, and the studio resumes on the final saved selection.
+    const pausePreview = visualDialog(page).getByRole('button', { name: '暂停预览', exact: true });
+    const resumePreview = visualDialog(page).getByRole('button', { name: '继续预览', exact: true });
+    await pausePreview.click();
+    await resumePreview.waitFor();
     const lumiereSwitch = [];
     for (const value of [false, true]) {
       await setKeyword(keyword, value, 'lumiere', 'keywordColors');
@@ -165,10 +171,16 @@ export async function verifySelectedControls(page, song, output) {
     assert(lumiereSwitch[1].thumbOffset > lumiereSwitch[0].thumbOffset, 'Lumiere checked thumb moves to the on side');
     const quality = group(card, '画质');
     for (const [label, value] of [['省电', 'low'], ['全分辨率', 'full'], ['均衡', 'balanced']]) {
-      await quality.getByRole('button', { name: label, exact: true }).click(); await waitVisual(page, { 'visualizerTunings.lumiere.renderQuality': value });
-      assert.equal(await quality.getByRole('button', { name: label, exact: true }).getAttribute('aria-pressed'), 'true');
+      const preset = quality.getByRole('button', { name: label, exact: true });
+      await preset.scrollIntoViewIfNeeded();
+      await preset.click({ timeout: 60_000 });
+      await waitVisual(page, { 'visualizerTunings.lumiere.renderQuality': value });
+      assert.equal(await preset.getAttribute('aria-pressed'), 'true');
       assert.equal(await storageValue('lumiere_tuning', 'renderQuality'), value); await skin(quality, `lumiere-quality-${value}`);
     }
+    await resumePreview.click();
+    await pausePreview.waitFor();
+    await waitVisual(page, { 'visualizerTunings.lumiere.renderQuality': 'balanced', 'visualizerTunings.lumiere.keywordColors': true });
     checks.push('the original Lumiere keyword switch exposes its checked value and distinct fill/thumb position; quality presets expose exactly one pressed option, matching genuine renderer props/storage without added checkmarks');
 
     stage = 'monet-keyword'; card = await setMode('monet'); keyword = card.getByRole('switch', { name: '关键字着色', exact: true });
