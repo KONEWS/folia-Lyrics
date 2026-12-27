@@ -27,6 +27,15 @@ export async function verifyLyricsChromeLayout(page, song, output) {
     await emit('lyrics', packet);
     await page.locator('.waiting-screen').waitFor({ state: 'detached' });
   };
+  // The combobox changes before the stage mounts its new layer. A lone outgoing subtitle can briefly
+  // match the count check, then coexist with its replacement before the next Playwright command.
+  const selectStyle = async mode => {
+    await selectDesktopOption(page, '歌词样式', { value: mode });
+    await page.waitForFunction(mode => {
+      const layers = document.querySelectorAll('.desktop-stage [data-visualizer-style]');
+      return layers.length === 1 && !layers[0].inert && layers[0].dataset.visualizerStyle === mode;
+    }, mode, { timeout: 60_000 });
+  };
   // Wait for the original MotionValue spring and CSS transitions to settle, rather than reading an intermediate frame.
   const settle = async () => {
     // A style handover retains outgoing subtitles until the original renderer transition finishes.
@@ -113,7 +122,7 @@ export async function verifyLyricsChromeLayout(page, song, output) {
   try {
     await page.evaluate(() => localStorage.setItem('hide_player_progress_bar', 'true'));
     await page.reload({ waitUntil: 'networkidle' }); await seed();
-    await selectDesktopOption(page, '歌词样式', { value: 'classic' });
+    await selectStyle('classic');
     for (const state of [
       { label: 'window', maximized: false, fullscreen: false },
       { label: 'maximized', maximized: true, fullscreen: false },
@@ -160,7 +169,7 @@ export async function verifyLyricsChromeLayout(page, song, output) {
     await centerPointer();
     // Claddagh omits the chrome-hidden prop, so its shared overlay must use the scoped store presence too.
     for (const mode of ['sonnet', 'claddagh']) {
-      await selectDesktopOption(page, '歌词样式', { value: mode });
+      await selectStyle(mode);
       const normal = await snapshot(`${mode}-normal`); clearFooter(normal);
       await clickToggle(); await centerPointer(); await visibility('.desktop-statusbar', false);
       const hidden = await snapshot(`${mode}-hidden`, normal);
@@ -171,7 +180,7 @@ export async function verifyLyricsChromeLayout(page, song, output) {
       await clickToggle(); await centerPointer(); await visibility('.desktop-statusbar', true);
       checks.push(`${mode}: original shared subtitle respects visible, hidden and hover-revealed footer`);
     }
-    await selectDesktopOption(page, '歌词样式', { value: 'classic' });
+    await selectStyle('classic');
     await mediaInput('play', () => page.keyboard.press('Space'));
     await mediaInput('next', () => page.keyboard.press('ArrowRight'));
     await mediaInput('previous', () => page.locator('.desktop-stage').evaluate(target => {
