@@ -4,7 +4,7 @@ import {
     clearTemperaLayerImage,
     getTemperaLayerImage,
     prepareTemperaLayerImage,
-    saveTemperaLayerImage,
+    saveTemperaLayerImages,
     type StoredTemperaLayerImage,
 } from './temperaLayerImages';
 import { buildTemperaArchiveEntryPath, collectTemperaArchiveEntries } from './temperaImageArchiveFormat';
@@ -79,6 +79,23 @@ export interface TemperaImageArchiveImportResult {
     truncated: number;
 }
 
+const digest = async (bytes: Uint8Array) => {
+    const hash = await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>);
+    return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+};
+
+// Check bytes before touching the database. Existing v1 exports have no digest, so also decode in WebView.
+async function verifyImage(file: File) {
+    if (typeof Image === 'undefined') return;
+    const image = new Image();
+    const url = URL.createObjectURL(file);
+    try {
+        image.src = url;
+        await image.decode();
+        if (!image.naturalWidth || !image.naturalHeight) throw new Error('Empty canvas image');
+    } finally { URL.revokeObjectURL(url); }
+}
+
 const encodeJson = (value: unknown) => strToU8(JSON.stringify(value, null, 2));
 
 const readJsonEntry = (files: Unzipped, path: string): unknown => {
@@ -111,12 +128,18 @@ export const createTemperaImageArchive = async (
     snapshot: TemperaImagePoolSnapshot,
 ): Promise<TemperaImageArchiveExportResult> => {
     const files: Record<string, Uint8Array> = {};
+    const digests: Record<string, string> = {};
+    let uncompressed = 0;
     const keptIds = new Set<string>();
 
     await Promise.all(snapshot.layerImages.map(async image => {
         const stored = await getTemperaLayerImage(image.id).catch(() => null);
         if (!stored?.blob) return;
-        files[buildTemperaArchiveEntryPath(image, stored.mimeType || stored.blob.type)] = new Uint8Array(await stored.blob.arrayBuffer());
+        uncompressed += stored.blob.size;
+        if (uncompressed > TEMPERA_ARCHIVE_MAX_UNCOMPRESSED_BYTES) throw new TemperaArchiveTooLargeError();
+        const bytes = new Uint8Array(await stored.blob.arrayBuffer());
+        files[buildTemperaArchiveEntryPath(image, stored.mimeType || stored.blob.type)] = bytes;
+        digests[image.id] = await digest(bytes);
         keptIds.add(image.id);
     }));
 
@@ -128,8 +151,12 @@ export const createTemperaImageArchive = async (
         kind: ARCHIVE_KIND,
         schemaVersion: SCHEMA_VERSION,
         imageCount: ordered.length,
+        poolDigest: await digest(files['pool.json']),
+        digests,
     });
 
+    if (uncompressed + files['pool.json'].length + files['meta.json'].length > TEMPERA_ARCHIVE_MAX_UNCOMPRESSED_BYTES)
+        throw new TemperaArchiveTooLargeError();
     return {
         blob: new Blob([await runZip(files)], { type: 'application/zip' }),
         exported: ordered.length,
@@ -147,6 +174,7 @@ export const readTemperaImageArchiveFile = async (
     options: { existing: TemperaLayerImage[]; maxImages?: number; signal?: AbortSignal },
 ): Promise<TemperaImageArchiveImportResult> => {
     const maxImages = options.maxImages ?? TEMPERA_MAX_LAYER_IMAGES;
+    if (file.size > 520 * 1024 * 1024) throw new TemperaArchiveTooLargeError();
     const bytes = new Uint8Array(await file.arrayBuffer());
 
     // 解压前先判断总体积：中央目录里声明的解压后大小之和超过阈值就直接拒绝，
@@ -156,7 +184,7 @@ export const readTemperaImageArchiveFile = async (
     }
 
     const files = await runUnzip(bytes);
-    const meta = readJsonEntry(files, 'meta.json') as { kind?: unknown; schemaVersion?: unknown };
+    const meta = readJsonEntry(files, 'meta.json') as { kind?: unknown; schemaVersion?: unknown; imageCount?: unknown; poolDigest?: unknown; digests?: Record<string, string> };
     if (meta.kind !== ARCHIVE_KIND || meta.schemaVersion !== SCHEMA_VERSION) {
         throw new Error('Not a Folia canvas-image backup');
     }
@@ -166,57 +194,32 @@ export const readTemperaImageArchiveFile = async (
     const pool = readJsonEntry(files, 'pool.json') as { layerImages?: unknown };
     const manifest = Array.isArray(pool.layerImages) ? pool.layerImages : [];
     const entries = collectTemperaArchiveEntries(files, manifest);
-    const existingIds = new Set(options.existing.map(image => image.id));
-    // Files named by the manifest but absent from the archive: a backup edited by hand, or one
-    // that lost entries to a partial write. Counted rather than thrown so the rest still imports.
-    const skipped = manifest.length - entries.length;
-    let truncated = 0;
-
-    const layerImages: TemperaLayerImage[] = [];
-    const savedIds: string[] = [];
-    const throwIfAborted = () => {
-        if (!options.signal?.aborted) return;
-        const error = new Error('Tempera pool import was cancelled');
-        error.name = 'AbortError';
-        throw error;
-    };
-    try {
-        throwIfAborted();
-        for (let index = 0; index < entries.length; index += 1) {
-            // A pool-size change means an older backup can hold more entries than fit now; those
-            // are dropped rather than silently overflowing the pool. The tail is counted from the
-            // resolvable entries rather than from raw manifest rows that may already be invalid.
-            if (layerImages.length + options.existing.length >= maxImages) {
-                truncated = entries.length - index;
-                break;
-            }
-
-            throwIfAborted();
-            const entry = entries[index];
-            // A colliding generated id is minted afresh, leaving the existing record untouched.
-            const source = new File(
-                [new Uint8Array(entry.bytes) as unknown as BlobPart],
-                entry.image.name,
-                { type: entry.mimeType },
-            );
-            const prepared = await prepareTemperaLayerImage(source);
-            throwIfAborted();
-            const id = !existingIds.has(prepared.id) && !layerImages.some(image => image.id === prepared.id)
-                ? prepared.id
-                : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${prepared.name}`;
-            const stored: StoredTemperaLayerImage = { ...prepared, id };
-            await saveTemperaLayerImage(stored);
-            savedIds.push(id);
-            throwIfAborted();
-            layerImages.push({ ...entry.image, id, name: stored.name || entry.image.name });
-            existingIds.add(id);
-        }
-    } catch (error) {
-        // Import is all-or-nothing. A quota error or cancellation after an earlier successful
-        // write must not leave records no placement can ever reach.
-        await Promise.all(savedIds.map(id => clearTemperaLayerImage(id).catch(() => undefined)));
-        throw error;
+    // Missing or duplicate rows must never turn a replacement into a partial restore.
+    if (!entries.length || entries.length !== manifest.length || new Set(entries.map(row => row.image.id)).size !== entries.length
+        || (meta.imageCount !== undefined && meta.imageCount !== entries.length)
+        || (meta.poolDigest !== undefined && meta.poolDigest !== await digest(files['pool.json']))) {
+        throw new Error('Incomplete or damaged image backup');
     }
-
-    return { layerImages, skipped, truncated };
+    if (entries.length + options.existing.length > maxImages) {
+        return { layerImages: [], skipped: 0, truncated: entries.length };
+    }
+    const layerImages: TemperaLayerImage[] = [];
+    const prepared: StoredTemperaLayerImage[] = [];
+    for (const entry of entries) {
+        options.signal?.throwIfAborted();
+        if ((meta.digests !== undefined || meta.poolDigest !== undefined)
+            && meta.digests?.[entry.image.id] !== await digest(entry.bytes)) throw new Error('Damaged image backup');
+        const source = new File([entry.bytes as Uint8Array<ArrayBuffer>], entry.image.name, { type: entry.mimeType });
+        await verifyImage(source);
+        const stored = await prepareTemperaLayerImage(source);
+        prepared.push(stored);
+        layerImages.push({ ...entry.image, id: stored.id, name: stored.name || entry.image.name });
+    }
+    // Import is all-or-nothing. A quota error or cancellation must not leave orphan records.
+    await saveTemperaLayerImages(prepared, options.signal);
+    if (options.signal?.aborted) {
+        await Promise.all(prepared.map(image => clearTemperaLayerImage(image.id)));
+        options.signal.throwIfAborted();
+    }
+    return { layerImages, skipped: 0, truncated: 0 };
 };

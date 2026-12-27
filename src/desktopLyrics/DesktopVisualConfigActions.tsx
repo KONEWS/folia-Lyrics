@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Copy, Download, Upload } from 'lucide-react';
 import type { VisualizerMode } from '../types';
-import { createSafeObjectUrl } from '../utils/blobGuards';
+import { saveBackupFile } from './backupFile';
 import { useVisualTranslation } from './DesktopVisualControls';
 import type { DesktopVisualSettingsModel } from './useDesktopVisualSettings';
 
@@ -21,15 +21,18 @@ export default function DesktopVisualConfigActions({ model, mode }: {
     try { await navigator.clipboard.writeText(next); setFeedback(t('desktopVisual.copied')); }
     catch { setFeedback(t('desktopVisual.copyManually')); requestAnimationFrame(() => textarea.current?.select()); }
   };
-  const download = () => {
-    const next = model.exportConfig('json', mode);
-    setText(next);
-    const url = createSafeObjectUrl(new Blob([next], { type: 'application/json;charset=utf-8' }));
-    if (!url) { setFeedback(t('desktopVisual.exportFailed')); return; }
-    const link = document.createElement('a');
-    link.href = url; link.download = 'folia-Lyrics-visual-settings.json'; link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setFeedback(t('desktopVisual.exported'));
+  const download = async () => {
+    if (busy) return;
+    setBusy(true); setFeedback('');
+    try {
+      const next = model.exportConfig('json', mode);
+      setText(next);
+      const result = await saveBackupFile('json', new Blob([next], { type: 'application/json;charset=utf-8' }), 'folia-Lyrics-visual-settings.json');
+      if (result !== 'cancelled') setFeedback(t(result === 'saved' ? 'desktopVisual.exported' : 'desktopVisual.downloadRequested'));
+    } catch (error) {
+      console.error('[VisualBackup] Export failed', error);
+      setFeedback(t('desktopVisual.exportFailed'));
+    } finally { setBusy(false); }
   };
   // The codec applies the shared mode together with its random setting; treating it as a manual choice would disable random.
   const apply = async (input: string) => {

@@ -4,8 +4,8 @@ import {
     clearStoredVisualizerImageAsset,
     getStoredVisualizerImageAsset,
     isSupportedVisualizerImageFile,
-    saveStoredVisualizerImageAsset,
 } from './visualizerImageAsset';
+import { insertCacheBatch } from './repositories/cacheRepository';
 
 // src/services/temperaLayerImages.ts
 // Persists the user's Tempera canvas images in IndexedDB, one record per image. The tuning
@@ -37,8 +37,11 @@ export const getTemperaLayerImage = async (id: string) => (
 );
 
 export const saveTemperaLayerImage = async (image: StoredTemperaLayerImage) => {
-    await saveStoredVisualizerImageAsset(keyFor(image.id), image);
+    await saveTemperaLayerImages([image]);
 };
+
+export const saveTemperaLayerImages = (images: StoredTemperaLayerImage[], signal?: AbortSignal) =>
+    insertCacheBatch(images.map(image => ({ key: keyFor(image.id), data: image })), signal);
 
 export const clearTemperaLayerImage = async (id: string) => {
     await clearStoredVisualizerImageAsset(keyFor(id));
@@ -76,7 +79,7 @@ export const createTemperaLayerImageThumbnail = async (file: Blob): Promise<Blob
 
 /** Builds the record the pool stores, preview copy included. */
 export const prepareTemperaLayerImage = async (file: File): Promise<StoredTemperaLayerImage> => {
-    const stored = buildStoredTemperaLayerImage(file);
+    const stored = { ...buildStoredTemperaLayerImage(file), id: crypto.randomUUID() };
     const thumbnail = await createTemperaLayerImageThumbnail(file);
     return thumbnail ? { ...stored, thumbnail } : stored;
 };

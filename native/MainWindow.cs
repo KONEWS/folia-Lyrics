@@ -51,7 +51,7 @@ internal sealed partial class MainWindow : Form
                 e.Cancel = MessageBox.Show(this, "歌词编辑器还有未保存的修改。要放弃修改并退出吗？", Text,
                     MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes;
         };
-        FormClosed += (_, _) => { lifetime.Cancel(); lyricWork?.Cancel(); online.Dispose(); media.Dispose(); mediaTimer.Dispose(); audioTimer.Dispose(); audio.Dispose(); tray.Visible = false; trayMenu?.Dispose(); tray.Dispose(); };
+        FormClosed += (_, _) => { CancelBackup(); lifetime.Cancel(); lyricWork?.Cancel(); online.Dispose(); media.Dispose(); mediaTimer.Dispose(); audioTimer.Dispose(); audio.Dispose(); tray.Visible = false; trayMenu?.Dispose(); tray.Dispose(); };
     }
     // 仅给当前前台歌词窗口补焦点，异步初始化完成时不抢其他程序的焦点。
     private void FocusLyricsIfActive()
@@ -76,7 +76,8 @@ internal sealed partial class MainWindow : Form
             core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
             core.NewWindowRequested += (_, e) => e.Handled = true;
             core.NavigationStarting += (_, e) => { if (!e.Uri.StartsWith(AppOrigin, StringComparison.Ordinal)) e.Cancel = true; };
-            core.ProcessFailed += (_, e) => OnWebProcessFailed(e);
+            core.NavigationCompleted += (_, _) => CancelBackup();
+            core.ProcessFailed += (_, e) => { CancelBackup(); OnWebProcessFailed(e); };
             core.WebMessageReceived += (_, e) =>
             {
                 if (!e.Source.StartsWith(AppOrigin, StringComparison.Ordinal)) return;

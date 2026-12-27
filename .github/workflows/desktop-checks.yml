@@ -82,6 +82,12 @@ jobs:
           FOLIA_CHECKS_ONLY: offset
           FOLIA_UI_OUTPUT: test-results/desktop-offset-ci
 
+      - name: Restore JSON and image backups into a fresh browser profile
+        run: npm run test:desktop:ui
+        env:
+          FOLIA_CHECKS_ONLY: backup
+          FOLIA_UI_OUTPUT: test-results/desktop-backup-ci
+
       - name: Run desktop FIA editor regression
         run: npm run test:desktop:ui
         env:

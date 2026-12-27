@@ -5,6 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../native/BackupFile.cs" Link="BackupFile.cs"/>
     <Compile Include="../../native/AtomicJsonFile.cs" Link="AtomicJsonFile.cs"/>
     <Compile Include="../../native/FiaFiles.cs" Link="FiaFiles.cs"/>
     <Compile Include="../../native/WindowFiaEditor.cs" Link="WindowFiaEditor.cs"/>

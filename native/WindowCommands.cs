@@ -10,6 +10,7 @@ internal sealed partial class MainWindow
     {
         if (cmd.Text("type") == "querySystemFonts") { await HandleSystemFontsCommand(cmd); return; }
         if (cmd.Text("type") is "openFia" or "saveFia") { await HandleFiaCommand(cmd); return; }
+        if (cmd.Text("type") == "saveBackup") { HandleBackup(cmd.GetProperty("value")); return; }
         if (await HandleVideoLayerCommand(cmd)) return;
         switch (cmd.GetProperty("type").GetString())
         {

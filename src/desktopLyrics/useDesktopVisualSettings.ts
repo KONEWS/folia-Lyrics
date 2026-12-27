@@ -111,7 +111,8 @@ export function useDesktopVisualSettings(input: Options) {
   };
   const resetSubtitle = () => { edits.commitSlider(); applyTypographyPatch(subtitleDefaults); input.onTranslated(true); };
   const resetMode = (mode: VisualizerMode) => { edits.commitSlider(); resetDesktopMode(mode); };
-  const codecOptions = { animationIntensity, backgroundEnabled, translated: input.translated, setAnimationIntensity, setBackgroundEnabled, setTranslated: input.onTranslated };
+  const codecOptions = { animationIntensity, backgroundEnabled, translated: input.translated, setAnimationIntensity, setBackgroundEnabled, setTranslated: input.onTranslated,
+    restoreOverrides: () => { setIntensityOverride(intensityOverride); setBackground(backgroundEnabled); } };
   const exportConfig = (format: 'json' | 'code', mode?: VisualizerMode) => { edits.commitSlider(); return exportDesktopVisualConfig(format, codecOptions, mode); };
   const importConfig = async (text: string) => { edits.commitSlider(); return importDesktopVisualConfig(text, codecOptions); };
   return { mergedTheme: themes.visualizerTheme, subtitleTheme: themes.visualizerSubtitleTheme, rendererProps,

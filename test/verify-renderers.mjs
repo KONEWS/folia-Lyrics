@@ -1,4 +1,5 @@
 import { chromium } from 'playwright';
+import { verifyDesktopBackup } from './verify-desktop-backup.mjs';
 import { verifyDesktopFia } from './verify-desktop-fia.mjs';
 import { installDesktopBridgeMock } from './desktop-bridge-mock.mjs';
 import { createServer } from 'node:http';
@@ -92,7 +93,10 @@ try {
     window.__foliaEmit('lyrics', onlinePacket ? { ...onlinePacket, key: song.key } : { key: song.key, title: song.title, artist: song.artist, content: raw, source: '内嵌歌词 · Reborn.flac', cover: '', embedded: true });
   }, { song, raw, onlinePacket });
   await page.locator('.waiting-screen').waitFor({ state: 'detached' });
-  if (process.env.FOLIA_CHECKS_ONLY === 'fia') {
+  if (process.env.FOLIA_CHECKS_ONLY === 'backup') {
+    await verifyDesktopBackup(page, browser, song);
+    assert.equal(errors.length, 0, errors.join('\n'));
+  } else if (process.env.FOLIA_CHECKS_ONLY === 'fia') {
     await verifyDesktopFia(page, song, output);
     assert.equal(errors.length, 0, errors.join('\n'));
     console.log('PASS desktop FIA editing, timing, player controls, save, track changes and isolated files');

@@ -58,6 +58,18 @@ const movedOutOfApiCache = (key: string): boolean =>
 
 const getTable = (name: CacheTableName): Table<StoredCacheEntry, string> => appDatabase.table(name);
 
+// Restored image records must either all be new and durable or leave the old pool untouched.
+export async function insertCacheBatch(entries: { key: string; data: unknown }[], signal?: AbortSignal) {
+  if (!entries.length) return;
+  const table = getTable(getCacheTableName(entries[0].key));
+  if (entries.some(entry => getCacheTableName(entry.key) !== table.name)) throw new Error('Mixed cache tables');
+  await appDatabase.transaction('rw', table, async () => {
+    signal?.throwIfAborted();
+    await table.bulkAdd(entries.map(entry => ({ ...entry, timestamp: Date.now() })));
+    signal?.throwIfAborted();
+  });
+}
+
 export const putCacheEntry = async (key: string, data: unknown): Promise<void> => {
   await getTable(getCacheTableName(key)).put({ key, data, timestamp: Date.now() });
 };

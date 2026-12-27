@@ -19,7 +19,8 @@ export type LibrarySummary = { folders: string[]; count: number };
 export type FiaFileResult =
     | { requestId: string; status: 'opened'; name: string; content: string }
     | { requestId: string; status: 'saved' | 'applied' | 'cancelled' | 'changed' | 'failed' };
-export type Message = { type: 'fiaFile'; data: FiaFileResult } | { type: 'windowState'; data: { maximized: boolean; fullscreen: boolean; clickThrough?: boolean } } | { type: 'session'; data: Session } | { type: 'clock'; data: Clock } | { type: 'lyrics'; data: LyricPacket }
+export type BackupResult = { requestId: string; status: 'ready' | 'saved' | 'cancelled' | 'failed'; offset: number };
+export type Message = { type: 'backupFile'; data: BackupResult } | { type: 'fiaFile'; data: FiaFileResult } | { type: 'windowState'; data: { maximized: boolean; fullscreen: boolean; clickThrough?: boolean } } | { type: 'session'; data: Session } | { type: 'clock'; data: Clock } | { type: 'lyrics'; data: LyricPacket }
   | { type: 'systemFonts'; data: { requestId: string; families: string[]; error?: string } }
   | { type: 'videoLayerFile'; data: { status: 'none' | 'ready' | 'missing'; name: string | null; source: string | null; error?: string; picked?: boolean } }
   | { type: 'inspectLyrics'; data: { requestId: string; packet: LyricPacket } }
@@ -46,6 +47,11 @@ export function normalizeMessage(raw: unknown): Message | null {
   if (!isRecord(raw) || typeof raw.type !== 'string' || !raw.type || !isRecord(raw.data)) return null;
   const data = raw.data;
   switch (raw.type) {
+    case 'backupFile':
+      if (typeof data.requestId !== 'string' || !data.requestId || data.requestId.length > 80
+          || typeof data.status !== 'string' || !['ready', 'saved', 'cancelled', 'failed'].includes(data.status)
+          || typeof data.offset !== 'number' || !Number.isSafeInteger(data.offset) || data.offset < 0) return null;
+      return { type: 'backupFile', data: data as BackupResult };
     case 'fiaFile': {
       if (typeof data.requestId !== 'string' || !data.requestId || data.requestId.length > 80) return null;
       if (data.status === 'opened') {
