@@ -153,6 +153,9 @@ export async function verifySelectedControls(page, song, output) {
     await setDesktopCoverTheme(page);
     stage = 'lumiere-keyword-and-quality';
     let card = await setMode('lumiere'), keyword = card.getByRole('switch', { name: '关键字着色', exact: true });
+    // setMode holds only the studio preview. Resume it on the final saved selection to verify both values.
+    const pausePreview = visualDialog(page).getByRole('button', { name: '暂停预览', exact: true });
+    const resumePreview = visualDialog(page).getByRole('button', { name: '继续预览', exact: true });
     const lumiereSwitch = [];
     for (const value of [false, true]) {
       await setKeyword(keyword, value, 'lumiere', 'keywordColors');
@@ -163,11 +166,15 @@ export async function verifySelectedControls(page, song, output) {
     const quality = group(card, '画质');
     for (const [label, value] of [['省电', 'low'], ['全分辨率', 'full'], ['均衡', 'balanced']]) {
       const preset = quality.getByRole('button', { name: label, exact: true });
+      await preset.scrollIntoViewIfNeeded({ timeout: 90_000 });
       await preset.click({ timeout: 90_000 });
       await waitVisual(page, { 'visualizerTunings.lumiere.renderQuality': value });
       assert.equal(await preset.getAttribute('aria-pressed'), 'true');
       assert.equal(await storageValue('lumiere_tuning', 'renderQuality'), value); await skin(quality, `lumiere-quality-${value}`);
     }
+    await resumePreview.click();
+    await pausePreview.waitFor();
+    await waitVisual(page, { 'visualizerTunings.lumiere.renderQuality': 'balanced', 'visualizerTunings.lumiere.keywordColors': true });
     checks.push('the original Lumiere keyword switch exposes its checked value and distinct fill/thumb position; quality presets expose exactly one pressed option, matching genuine renderer props/storage without added checkmarks');
 
     stage = 'monet-keyword'; card = await setMode('monet'); keyword = card.getByRole('switch', { name: '关键字着色', exact: true });
