@@ -8,6 +8,19 @@ export const visualSurface = page => page.locator('[data-desktop-visual-studio]'
 export const visualFrame = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
 export const emitVisual = (page, type, data) => page.evaluate(({ type, data }) => window.__foliaEmit(type, data), { type, data });
 
+// Read a control's final colors only after its CSS transitions finish, including replacements caused by hover.
+export async function waitForControlSkin(page, controls) {
+  await visualFrame(page);
+  const element = await controls.elementHandle();
+  try {
+    await page.waitForFunction(element => {
+      if (!element.isConnected) throw new Error('Control detached while its skin was changing');
+      return !element.getAnimations({ subtree: true }).some(animation =>
+        animation instanceof CSSTransition && (animation.pending || animation.playState === 'running'));
+    }, element, { polling: 100, timeout: 90_000 });
+  } finally { await element.dispose(); }
+}
+
 export async function openVisualSettings(page, section = 'visualizer') {
   if (!await visualDialog(page).count()) {
     if (section === 'background') await page.locator('[data-background-settings-trigger]').click();

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { setDesktopCoverTheme } from './desktop-select.mjs';
 import { visualDialog, backgroundDialog, visualFrame, emitVisual, openVisualSettings, closeVisualSettings,
-  openBackgroundSettings, pauseVisualPreview, readVisual, waitVisual, reloadVisualSong, waitForStudioStyle } from './desktop-visual-fixture.mjs';
+  openBackgroundSettings, pauseVisualPreview, readVisual, waitVisual, reloadVisualSong, waitForControlSkin, waitForStudioStyle } from './desktop-visual-fixture.mjs';
 
 // test/verify-selected-controls.mjs — genuine preset state, flat selection skin and persistence without added checkmarks.
 export async function verifySelectedControls(page, song, output) {
@@ -68,19 +68,7 @@ export async function verifySelectedControls(page, song, output) {
     }
     samples.push({ context, rows }); return selected;
   };
-  // Compare settled skins rather than snapshots taken partway through the original CSS transitions.
-  const settleSkin = async controls => {
-    await visualFrame(page);
-    const element = await controls.elementHandle();
-    try {
-      // Recheck the current transitions on each poll. A replaced animation may never deliver its original finish event.
-      await page.waitForFunction(element => {
-        if (!element.isConnected) throw new Error('Control detached while its skin was changing');
-        return !element.getAnimations({ subtree: true }).some(animation =>
-          animation instanceof CSSTransition && (animation.pending || animation.playState === 'running'));
-      }, element, { polling: 100, timeout: 90_000 });
-    } finally { await element.dispose(); }
-  };
+  const settleSkin = controls => waitForControlSkin(page, controls);
   // Keep the selected treatment stable while moving the actual pointer between the selected and unselected options.
   const hoverSkin = async (controls, context) => {
     await controls.scrollIntoViewIfNeeded(); await page.mouse.move(40, 120);

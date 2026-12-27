@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { assertDynamicModes, desktopSelect, openDesktopMenu, readDesktopOptions, selectDesktopOption, setDesktopCoverTheme } from './desktop-select.mjs';
 import { verifyClosePreference } from './verify-close-preference.mjs';
+import { waitForControlSkin } from './desktop-visual-fixture.mjs';
 import { verifyStyleCapsule } from './verify-style-capsule.mjs';
 
 // test/verify-glass-ui.mjs — quiet desktop controls, glass floating panels, focus, themes and small-window behavior.
@@ -180,6 +181,8 @@ export async function verifyGlassUi(page, song, output) {
   const panel = page.locator('.control-panel');
   const controls = [page.getByRole('button', { name: '最小化窗口', exact: true }), page.getByRole('button', { name: '沉浸显示', exact: true }),
     page.locator('.desktop-topbar [data-settings-trigger]')];
+  // Opening settings moves the pointer off the toolbar. Avoid sampling the previous hover fill as it fades.
+  await Promise.all(controls.map(control => waitForControlSkin(page, control)));
   await quietChrome('normal appearance');
   for (const control of [...controls, player]) {
     assert.equal(await style(control, 'backgroundImage'), 'none', 'ordinary controls use a flat fill');
