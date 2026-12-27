@@ -87,9 +87,29 @@ async function failReplacement(page, zip) {
             return add.call(this, value, ...args);
         };
     });
-    await chooseReplacement(page, zip, true);
+    const images = await chooseReplacement(page, zip, true);
     await page.getByRole('alert').filter({ hasText: '导入失败，原有图片未更改' }).waitFor();
     assert.equal(await page.evaluate(() => window.__imageWrites), 2);
+    assert.deepEqual(await readVisualCache(page, 'tempera_layer_image_'), rows);
+
+    // Both new blobs exist this time, but writing their IDs fails. Save must roll back the
+    // draft, keep the original placements, and remove just the two unreferenced records.
+    page.once('dialog', dialog => dialog.accept());
+    await images.locator('input[accept^="application/zip"]').setInputFiles({ name: 'retry.zip', mimeType: 'application/zip', buffer: zip });
+    await page.getByRole('status').filter({ hasText: '已载入 2 张图片' }).waitFor();
+    assert.equal((await readVisualCache(page, 'tempera_layer_image_')).length, 4);
+    await page.evaluate(() => {
+        const write = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+            if (key === 'tempera_tuning') {
+                Storage.prototype.setItem = write;
+                throw new DOMException('Insufficient space for placements', 'QuotaExceededError');
+            }
+            return write.call(this, key, value);
+        };
+    });
+    await prefer(images, '保存').click();
+    await page.getByRole('alert').filter({ hasText: '保存失败，原有图片仍保留' }).waitFor();
     await commitPool(page);
     assert.equal(await saved(), previous);
     assert.deepEqual(await readVisualCache(page, 'tempera_layer_image_'), rows);
