@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { setDesktopCoverTheme } from './desktop-select.mjs';
 import { visualDialog, backgroundDialog, visualFrame, emitVisual, openVisualSettings, closeVisualSettings,
-  openBackgroundSettings, pauseVisualPreview, readVisual, waitVisual, reloadVisualSong } from './desktop-visual-fixture.mjs';
+  openBackgroundSettings, pauseVisualPreview, readVisual, waitVisual, waitForVisualStage, reloadVisualSong } from './desktop-visual-fixture.mjs';
 
 // test/verify-selected-controls.mjs — genuine preset state, flat selection skin and persistence without added checkmarks.
 export async function verifySelectedControls(page, song, output) {
@@ -22,6 +22,7 @@ export async function verifySelectedControls(page, song, output) {
     const content = await openVisualSettings(page, 'visualizer');
     await pauseVisualPreview(page);
     await visualDialog(page).locator(`[data-style-shelf] [role="radio"][data-value="${mode}"]`).click(); await waitVisual(page, { mode });
+    await waitForVisualStage(page, mode);
     const card = content.locator(`[data-visualizer-settings="${mode}"]`); await card.waitFor(); return card;
   };
   // Contrast is observed on the original control, including hovered states; renderer values are read independently below.

@@ -31,6 +31,8 @@ export async function waitForVisualStage(page, mode) {
     const layers = document.querySelectorAll('.desktop-stage [data-visualizer-style]');
     return layers.length === 1 && !layers[0].inert && layers[0].dataset.visualizerStyle === mode;
   }, mode, { timeout: 60_000 });
+  // A studio preview can retire its previous style after the main stage. Finish both before pointer input.
+  await page.locator('[data-visualizer-style][inert]').first().waitFor({ state: 'detached', timeout: 60_000 });
 }
 
 // Hold just the second renderer while inspecting controls. The actual desktop stage and its settings stay live.

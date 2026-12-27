@@ -25,6 +25,7 @@ export async function verifyDesktopVisualSettings(page, song, output) {
   const chooseStyle = async mode => {
     await styleShelf().locator(`[role="radio"][data-value="${mode}"]`).click({ timeout: 90_000 });
     await waitVisual(page, { mode });
+    if (mode !== 'still') await waitForVisualStage(page, mode);
   };
   // A codec round trip stays in the same card. Do not restart its animation for every paste.
   const openConfig = async () => {
@@ -110,8 +111,7 @@ export async function verifyDesktopVisualSettings(page, song, output) {
       else { withPanel++; assert(await originalPanel.locator('input,button').count() > 0, `${mode.value}: the real registry panel exposes its own controls`); }
       assert.equal(await grid.locator(`[role="radio"][data-value="${mode.value}"]`).getAttribute('aria-checked'), 'true');
       const canSegment = ['classic', 'partita', 'sonnet', 'tempera', 'lumiere', 'nebbia', 'hanabi', 'metaphor'].includes(mode.value);
-      // Both the preview and the main stage render the switch. Let their outgoing layers retire before opening the next tab.
-      await page.locator('[data-visualizer-style][inert]').first().waitFor({ state: 'detached', timeout: 60_000 });
+      if (mode.value === 'still') await page.locator('[data-visualizer-style][inert]').first().waitFor({ state: 'detached', timeout: 60_000 });
       const grouping = await setTab('global');
       assert.equal(await grouping.getByRole('button', { name: '本曲歌词分词', exact: true }).isDisabled(), !canSegment);
       await setTab('visualizer');
@@ -127,7 +127,6 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     await setTab('visualizer');
     await pauseVisualPreview(page);
     await chooseStyle('nebbia');
-    await waitForVisualStage(page, 'nebbia');
     const nebbia = panel.locator('[data-visualizer-settings="nebbia"]');
     const directWrite = nebbia.getByRole('switch', { name: '直接手写', exact: true });
     const directFade = nebbia.getByRole('slider', { name: '淡出', exact: true });
@@ -179,8 +178,6 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     checks.push('Nebbia renders snowy street and melting glass in opaque and transparent modes and restores background preferences');
     stage = 'miro';
     await chooseStyle('miro');
-    await waitForVisualStage(page, 'miro');
-    await page.locator('[data-visualizer-style][inert]').first().waitFor({ state: 'detached', timeout: 60_000 });
     const miro = panel.locator('[data-visualizer-settings="miro"]');
     const miroSwitch = name => miro.getByRole('switch', { name, exact: true });
     const mix = miro.getByRole('slider', { name: '主题色占比', exact: true });
@@ -246,7 +243,7 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     await visualFrame(page);
     await page.screenshot({ path: `${output}/miro-studio.png` });
     checks.push('Miro theme mix, subtitle swap, colours and mutually exclusive backdrops reach the active renderer and reset');
-    stage = 'registry-cards';
+    stage = 'metaphor';
     await chooseStyle('metaphor');
     const metaphorPanel = panel.locator('[data-visualizer-settings="metaphor"]');
     const metaphorBefore = (await readVisual(page)).visualizerTunings.metaphor;
