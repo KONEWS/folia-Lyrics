@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { selectDesktopOption } from './desktop-select.mjs';
+import { waitForVisualStage } from './desktop-visual-fixture.mjs';
 import { verifyImmersiveToggleIdle } from './verify-immersive-toggle-idle.mjs';
 
 // test/verify-lyrics-chrome-layout.mjs — one anchored immersion toggle and real shared subtitle clearance.
@@ -31,10 +32,7 @@ export async function verifyLyricsChromeLayout(page, song, output) {
   // match the count check, then coexist with its replacement before the next Playwright command.
   const selectStyle = async mode => {
     await selectDesktopOption(page, '歌词样式', { value: mode });
-    await page.waitForFunction(mode => {
-      const layers = document.querySelectorAll('.desktop-stage [data-visualizer-style]');
-      return layers.length === 1 && !layers[0].inert && layers[0].dataset.visualizerStyle === mode;
-    }, mode, { timeout: 60_000 });
+    await waitForVisualStage(page, mode);
   };
   // Wait for the original MotionValue spring and CSS transitions to settle, rather than reading an intermediate frame.
   const settle = async () => {

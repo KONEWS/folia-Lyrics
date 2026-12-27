@@ -19,16 +19,25 @@ export async function openVisualSettings(page, section = 'visualizer') {
     await page.locator('.desktop-top-menu').waitFor({ state: 'detached' });
   }
   const name = { common: '字体', visualizer: '歌词动画', subtitle: '字幕', background: '背景', global: '全局' }[section];
-  await visualDialog(page).getByRole('tab', { name, exact: true }).click();
+  // Switching tabs can rebuild the stage and preview while Playwright waits for the input to complete.
+  await visualDialog(page).getByRole('tab', { name, exact: true }).click({ timeout: 90_000 });
   const panel = visualDialog(page).locator(`[data-visual-section="${section}"]`);
   await panel.waitFor(); return panel;
+}
+
+// The mode selector can update while the previous stage is still the only layer on screen.
+export async function waitForVisualStage(page, mode) {
+  await page.waitForFunction(mode => {
+    const layers = document.querySelectorAll('.desktop-stage [data-visualizer-style]');
+    return layers.length === 1 && !layers[0].inert && layers[0].dataset.visualizerStyle === mode;
+  }, mode, { timeout: 60_000 });
 }
 
 // Hold just the second renderer while inspecting controls. The actual desktop stage and its settings stay live.
 export async function pauseVisualPreview(page) {
   const studio = visualSurface(page);
   const resume = studio.getByRole('button', { name: '继续预览', exact: true });
-  if (!await resume.count()) await studio.getByRole('button', { name: '暂停预览', exact: true }).click();
+  if (!await resume.count()) await studio.getByRole('button', { name: '暂停预览', exact: true }).click({ timeout: 90_000 });
   await resume.waitFor();
 }
 

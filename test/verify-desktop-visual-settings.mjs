@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { assertDynamicModes, dynamicModes, desktopSelect, openDesktopMenu, selectDesktopOption } from './desktop-select.mjs';
 import { visualDialog, visualSurface, backgroundDialog, visualFrame, emitVisual, openVisualSettings, closeVisualSettings, readVisual, waitVisual,
-  dragVisualRange, pauseVisualPreview, reloadVisualSong } from './desktop-visual-fixture.mjs';
+  dragVisualRange, pauseVisualPreview, reloadVisualSong, waitForVisualStage } from './desktop-visual-fixture.mjs';
 import { verifyDesktopVisualAssets } from './verify-desktop-visual-assets.mjs';
 import { verifyDesktopSegmentation } from './verify-desktop-segmentation.mjs';
 import { verifyDesktopMonetAudio } from './verify-desktop-monet-audio.mjs';
@@ -23,13 +23,19 @@ export async function verifyDesktopVisualSettings(page, song, output) {
   const setTab = section => openVisualSettings(page, section);
   const styleShelf = () => visualDialog(page).locator('[data-style-shelf]');
   const chooseStyle = async mode => {
-    await styleShelf().locator(`[role="radio"][data-value="${mode}"]`).click();
+    await styleShelf().locator(`[role="radio"][data-value="${mode}"]`).click({ timeout: 90_000 });
     await waitVisual(page, { mode });
   };
-  const exportText = async format => {
-    await setTab('global');
+  // A codec round trip stays in the same card. Do not restart its animation for every paste.
+  const openConfig = async () => {
     const details = visualSurface(page).locator('[data-visual-config]');
+    if (!await details.isVisible()) await setTab('global');
+    await pauseVisualPreview(page);
     if (await details.getAttribute('open') === null) await details.locator('summary').click();
+    return details;
+  };
+  const exportText = async format => {
+    const details = await openConfig();
     await details.getByRole('button', { name: format === 'json' ? '复制 JSON' : '复制配置短码', exact: true }).click();
     const input = details.getByRole('textbox', { name: '视觉配置内容', exact: true });
     await page.waitForFunction(format => {
@@ -39,11 +45,11 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     return input.inputValue();
   };
   const importText = async text => {
-    await setTab('global');
-    const details = visualSurface(page).locator('[data-visual-config]');
-    if (await details.getAttribute('open') === null) await details.locator('summary').click();
-    await details.getByRole('textbox', { name: '视觉配置内容', exact: true }).fill(text);
-    await details.getByRole('button', { name: '应用配置', exact: true }).click();
+    const details = await openConfig();
+    const input = details.getByRole('textbox', { name: '视觉配置内容', exact: true });
+    await input.fill(text, { timeout: 90_000 });
+    assert(await input.inputValue() === text, 'the entire JSON or shortcode must be present before applying');
+    await details.getByRole('button', { name: '应用配置', exact: true }).click({ timeout: 90_000 });
     await page.waitForFunction(() => document.querySelector('.desktop-visual-feedback')?.textContent.includes('视觉配置已应用'));
     await visualFrame(page);
   };
@@ -82,6 +88,8 @@ export async function verifyDesktopVisualSettings(page, song, output) {
 
     stage = 'registry-cards';
     const panel = await setTab('visualizer'), grid = styleShelf();
+    // verifyStudio exercised ongoing playback. Inspect all real style cards without a second running clock.
+    await pauseVisualPreview(page);
     const modes = await grid.locator('[role="radio"][data-value]:not([data-value="still"]):not([data-value="__random__"])').evaluateAll(elements => elements.map(element => ({ value: element.dataset.value, label: element.textContent.trim() })));
     assertDynamicModes(modes); assert(!modes.some(mode => mode.value === 'still'));
     assert.equal(modes.filter(mode => mode.value === 'metaphor' && mode.label === '隐喻').length, 1);
@@ -119,6 +127,7 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     await setTab('visualizer');
     await pauseVisualPreview(page);
     await chooseStyle('nebbia');
+    await waitForVisualStage(page, 'nebbia');
     const nebbia = panel.locator('[data-visualizer-settings="nebbia"]');
     const directWrite = nebbia.getByRole('switch', { name: '直接手写', exact: true });
     const directFade = nebbia.getByRole('slider', { name: '淡出', exact: true });
@@ -132,7 +141,7 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     // finish after the selection has committed. Keep the usual assertion deadline after input.
     const selectNebbiaLayer = async (name, expected) => {
       const button = nebbia.getByRole('button', { name, exact: true });
-      await button.scrollIntoViewIfNeeded();
+      await button.scrollIntoViewIfNeeded({ timeout: 90_000 });
       await button.click({ timeout: 90_000 });
       await waitVisual(page, expected);
       assert.equal(await button.getAttribute('aria-pressed'), 'true', name);
@@ -148,9 +157,11 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     }, transparent);
     const toggleBackground = async enabled => {
       const background = await setTab('background');
+      // Reopening the studio starts a new live preview alongside the snow scene on the desktop.
+      await pauseVisualPreview(page);
       const control = background.getByRole('switch', { name: '启用原版歌词背景', exact: true });
       assert.equal(await control.getAttribute('aria-checked'), String(!enabled));
-      await control.click();
+      await control.click({ timeout: 90_000 });
       await waitVisual(page, { 'background.transparent': !enabled });
     };
     await waitForGlass(true);
@@ -168,11 +179,21 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     checks.push('Nebbia renders snowy street and melting glass in opaque and transparent modes and restores background preferences');
     stage = 'miro';
     await chooseStyle('miro');
+    await waitForVisualStage(page, 'miro');
+    await page.locator('[data-visualizer-style][inert]').first().waitFor({ state: 'detached', timeout: 60_000 });
     const miro = panel.locator('[data-visualizer-settings="miro"]');
     const miroSwitch = name => miro.getByRole('switch', { name, exact: true });
     const mix = miro.getByRole('slider', { name: '主题色占比', exact: true });
-    await miroSwitch('雾笺 · 雪夜街道').click();
-    await waitVisual(page, { 'visualizerTunings.miro.snowNight': true });
+    const setMiroSnow = async enabled => {
+      await pauseVisualPreview(page);
+      const snow = miroSwitch('雾笺 · 雪夜街道');
+      assert.equal(await snow.getAttribute('aria-checked'), String(!enabled));
+      await snow.scrollIntoViewIfNeeded({ timeout: 90_000 });
+      await snow.click({ timeout: 90_000 });
+      await waitVisual(page, { 'visualizerTunings.miro.snowNight': enabled });
+      assert.equal(await snow.getAttribute('aria-checked'), String(enabled));
+    };
+    await setMiroSnow(true);
     await miro.getByText(/纸面和雪夜已隐藏/).waitFor();
     // The settings kit disables a whole row with inert, including its range and readout.
     const mixDisabled = () => mix.evaluate(input => Boolean(input.closest('[inert]')));
@@ -197,8 +218,7 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     }, await miroStage.elementHandle());
     await page.screenshot({ path: `${output}/miro-snow-night.png` });
     await setTab('visualizer');
-    await miroSwitch('雾笺 · 雪夜街道').click();
-    await waitVisual(page, { 'visualizerTunings.miro.snowNight': false });
+    await setMiroSnow(false);
     await miroStage.locator('canvas.opacity-70').waitFor({ state: 'detached' });
     await checkMiroPaper(255);
     await closeVisualSettings(page);
@@ -206,8 +226,7 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     await toggleBackground(false);
     await checkMiroPaper(0);
     await setTab('visualizer');
-    await miroSwitch('雾笺 · 雪夜街道').click();
-    await waitVisual(page, { 'visualizerTunings.miro.snowNight': true });
+    await setMiroSnow(true);
     checks.push('Miro paints its snow scene and opaque paper only when the desktop background is enabled');
     await miroSwitch('背景透明').click();
     await waitVisual(page, { 'visualizerTunings.miro.snowNight': false, 'visualizerTunings.miro.transparent': true });
@@ -431,7 +450,9 @@ export async function verifyDesktopVisualSettings(page, song, output) {
       rootClass: document.querySelector('.desktop-lyrics')?.className,
       segmentationOpener: document.querySelector('.settings-segmentation-entry')?.outerHTML }));
     await writeFile(`${output}/visual-settings-primary-failure.json`, JSON.stringify({ stage, error: String(error), checks, focus, snapshot: await readVisual(page), samples }, null, 2));
-    await page.screenshot({ path: `${output}/visual-settings-primary-failure.png` }); throw error;
+    try { await page.screenshot({ path: `${output}/visual-settings-primary-failure.png` }); }
+    catch (captureError) { console.warn('[VisualSettings] Could not capture failure screenshot', captureError); }
+    throw error;
   } finally {
     await page.evaluate(saved => {
       localStorage.clear(); for (const [key, value] of Object.entries(saved.storage)) localStorage.setItem(key, value);
