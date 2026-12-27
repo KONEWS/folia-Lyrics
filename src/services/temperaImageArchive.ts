@@ -124,7 +124,7 @@ const runUnzip = (bytes: Uint8Array): Promise<Unzipped> => new Promise((resolve,
 export const createTemperaImageArchive = async (
     snapshot: TemperaImagePoolSnapshot,
 ): Promise<TemperaImageArchiveExportResult> => {
-    const files: Record<string, Uint8Array> = {};
+    const files: Unzipped = {};
     const digests: Record<string, string> = Object.create(null);
     let uncompressed = 0;
     const ordered = snapshot.layerImages;
