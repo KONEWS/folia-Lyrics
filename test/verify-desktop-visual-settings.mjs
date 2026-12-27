@@ -115,18 +115,29 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     const stillMenu = await openDesktopMenu(page, '歌词样式');
     assert.equal(await stillMenu.getByRole('option').count(), dynamicModes.length + 1); assert.equal(await stillMenu.locator('[data-value="still"]').count(), 0);
     await page.keyboard.press('Escape'); await stillMenu.waitFor({ state: 'detached' });
+    stage = 'nebbia';
     await setTab('visualizer');
     await chooseStyle('nebbia');
     const nebbia = panel.locator('[data-visualizer-settings="nebbia"]');
     const directWrite = nebbia.getByRole('switch', { name: '直接手写', exact: true });
+    const directFade = nebbia.getByRole('slider', { name: '淡出', exact: true });
     await directWrite.click();
     await waitVisual(page, { 'visualizerTunings.nebbia.directWrite': true });
-    await nebbia.getByRole('slider', { name: '淡出', exact: true }).waitFor();
+    await directFade.waitFor();
     await directWrite.click();
     await waitVisual(page, { 'visualizerTunings.nebbia.directWrite': false });
-    await nebbia.getByRole('button', { name: '雪夜街道', exact: true }).click();
-    await nebbia.getByRole('button', { name: '融雪', exact: true }).click();
-    await waitVisual(page, { 'visualizerTunings.nebbia.behind': 'snowNight', 'visualizerTunings.nebbia.glass': 'snow' });
+    await directFade.waitFor({ state: 'detached' });
+    // Each switch rebuilds the stage and preview WebGL contexts. On SwiftShader the click can
+    // finish after the selection has committed. Keep the usual assertion deadline after input.
+    const selectNebbiaLayer = async (name, expected) => {
+      const button = nebbia.getByRole('button', { name, exact: true });
+      await button.scrollIntoViewIfNeeded();
+      await button.click({ timeout: 90_000 });
+      await waitVisual(page, expected);
+      assert.equal(await button.getAttribute('aria-pressed'), 'true', name);
+    };
+    await selectNebbiaLayer('雪夜街道', { 'visualizerTunings.nebbia.behind': 'snowNight' });
+    await selectNebbiaLayer('融雪', { 'visualizerTunings.nebbia.behind': 'snowNight', 'visualizerTunings.nebbia.glass': 'snow' });
     await nebbia.getByRole('slider', { name: '雪地的亮度', exact: true }).waitFor();
     await nebbia.getByRole('slider', { name: '地面积雪化得多快', exact: true }).waitFor();
     // A disabled background intentionally leaves the glass translucent. Verify both actual WebGL targets.
@@ -296,7 +307,7 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     stage = 'tuning';
     const tuning = (await setTab('visualizer')).locator('[data-visualizer-settings="classic"]');
     const beforeTuning = await readVisual(page);
-    const tuningValue = await dragVisualRange(page, tuning.locator('input[type=range]').first(), 0.7, async draft => {
+    const tuningValue = await dragVisualRange(page, tuning.getByRole('slider', { name: '呼吸浮动范围', exact: true }), 0.7, async draft => {
       assert.notEqual(draft, beforeTuning.visualizerTunings.classic.breathingFloatMultiplier);
       assert.deepEqual((await readVisual(page)).visualizerTunings.classic, beforeTuning.visualizerTunings.classic);
     });
@@ -450,6 +461,8 @@ async function verifyStudio(page, output, checks) {
     await page.screenshot({ path: output + '/upstream-studio-wide.png' });
     checks.push('the upstream studio owns the two-column preview, 21 style choices, five tabs, and saved style reset');
     await studio.getByRole('radio', { name: '流光', exact: true }).click();
+    await waitVisual(page, { mode: 'classic' });
+    await page.locator('[data-visualizer-style][inert]').first().waitFor({ state: 'detached', timeout: 60_000 });
     const clock = await page.evaluate(() => window.__foliaReadVisualizerProps().currentTime.get());
     await studio.getByRole('button', { name: '实时', exact: true }).click();
     await studio.getByRole('button', { name: '暂停预览', exact: true }).click();
