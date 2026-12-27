@@ -101,6 +101,20 @@ export async function waitVisual(page, expected) {
   return readVisual(page);
 }
 
+// An appearance message swaps the window surface while background canvases are being retired.
+// Observe both commits on a timer: software compositing can stall the next animation frame.
+export async function setStudioTransparency(page, transparent) {
+  await emitVisual(page, 'appearance', { acrylic: !transparent, transparent, solid: false, highContrast: false });
+  await page.waitForFunction(transparent => {
+    const root = document.querySelector('.desktop-lyrics');
+    const props = window.__foliaReadVisualizerProps?.();
+    return root && root.classList.contains('transparent-background') === transparent
+      && root.classList.contains('native-acrylic') === !transparent
+      && Boolean(root.querySelector('.transparent-veil')) === transparent
+      && props?.isPreviewMode === false && props.background?.transparent === transparent;
+  }, transparent, { polling: 100, timeout: 60_000 });
+}
+
 // Both the preview and the main stage render the switch. Let their outgoing layers retire
 // before the next pointer action, including switches outside the registry sweep.
 export async function waitForStudioStyle(page, mode) {

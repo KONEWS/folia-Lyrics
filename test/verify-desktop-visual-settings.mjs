@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { assertDynamicModes, dynamicModes, desktopSelect, openDesktopMenu, selectDesktopOption } from './desktop-select.mjs';
 import { visualDialog, visualSurface, backgroundDialog, visualFrame, emitVisual, openVisualSettings, closeVisualSettings, readVisual, waitVisual,
-  dragVisualRange, pauseVisualPreview, reloadVisualSong, waitForStudioStyle } from './desktop-visual-fixture.mjs';
+  dragVisualRange, pauseVisualPreview, reloadVisualSong, setStudioTransparency, waitForStudioStyle } from './desktop-visual-fixture.mjs';
 import { verifyDesktopVisualAssets } from './verify-desktop-visual-assets.mjs';
 import { verifyDesktopSegmentation } from './verify-desktop-segmentation.mjs';
 import { verifyDesktopMonetAudio } from './verify-desktop-monet-audio.mjs';
@@ -362,12 +362,10 @@ export async function verifyDesktopVisualSettings(page, song, output) {
     await importText(JSON.stringify({ visualizerBackgroundMode: backgroundMode }));
     await waitVisual(page, { 'background.mode': backgroundMode });
     await setTab('background');
-    await emitVisual(page, 'appearance', { acrylic: false, transparent: true, solid: false, highContrast: false });
-    await waitVisual(page, { 'background.transparent': true });
+    await setStudioTransparency(page, true);
     assert.equal(await enable.getAttribute('aria-checked'), 'true');
     assert(await bg.getByText('当前开启了透明背景，原版背景暂时不绘制', { exact: false }).isVisible());
-    await emitVisual(page, 'appearance', { acrylic: true, transparent: false, solid: false, highContrast: false });
-    await waitVisual(page, { 'background.transparent': false });
+    await setStudioTransparency(page, false);
     checks.push('the background tab in the same studio exposes all five supported original cards; background defaults off and transparent playback suppresses drawing without clearing the enabled selection');
 
     stage = 'codec';

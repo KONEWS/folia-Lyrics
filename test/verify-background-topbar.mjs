@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { visualDialog, backgroundDialog, visualFrame, emitVisual, openVisualSettings, closeVisualSettings,
-  openBackgroundSettings, closeBackgroundSettings, readVisual, waitVisual, dragVisualRange, reloadVisualSong } from './desktop-visual-fixture.mjs';
+  openBackgroundSettings, closeBackgroundSettings, readVisual, waitVisual, dragVisualRange, reloadVisualSong, setStudioTransparency } from './desktop-visual-fixture.mjs';
 import { verifyColdSettingsOpen, verifySettingsSurfaceParity } from './desktop-settings-surface-checks.mjs';
 
 // test/verify-background-topbar.mjs — direct desktop background entry, compact spacing and unchanged original rendering/settings persistence.
@@ -182,9 +182,9 @@ export async function verifyBackgroundTopbar(page, song, output) {
     });
     await waitVisual(page, { 'background.common.opacity': opacity });
     assert(await page.evaluate(() => { const props = window.__foliaReadVisualizerProps(); return props.currentTime === window.__foliaBackgroundClock && props.lines === window.__foliaBackgroundLines; }));
-    await emitVisual(page, 'appearance', { acrylic: false, transparent: true, solid: false, highContrast: false }); await waitVisual(page, { 'background.transparent': true });
+    await setStudioTransparency(page, true);
     assert.equal(await enabled.getAttribute('aria-checked'), 'true'); assert(await section.getByText('当前开启了透明背景，原版背景暂时不绘制', { exact: false }).isVisible());
-    await emitVisual(page, 'appearance', { acrylic: true, transparent: false, solid: false, highContrast: false }); await waitVisual(page, { 'background.transparent': false });
+    await setStudioTransparency(page, false);
     checks.push('the genuine background opacity slider commits only on release while preserving lyric and clock references; transparent playback suppresses drawing without resetting the enabled background');
 
     stage = 'configuration-roundtrip';
