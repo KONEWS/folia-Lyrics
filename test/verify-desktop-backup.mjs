@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { PNG } from 'pngjs';
 import { installDesktopBridgeMock } from './desktop-bridge-mock.mjs';
-import { openVisualSettings, visualSurface } from './desktop-visual-fixture.mjs';
+import { openVisualSettings, readVisualCache, visualSurface } from './desktop-visual-fixture.mjs';
 
 // Drive the real configuration and pool controls across independent browser profiles.
 const hash = data => createHash('sha256').update(data).digest('hex');
@@ -53,23 +53,84 @@ export async function createSource(page) {
     return files.map(item => hash(item.buffer));
 }
 
-export async function restorePool(page, zip, existing = false) {
+async function chooseReplacement(page, zip, existing) {
     const images = await openPool(page, existing);
     await prefer(images, '导入备份').click();
     const picker = page.waitForEvent('filechooser');
     await images.getByRole('menuitem', { name: '替换当前图片池', exact: true }).click();
     if (existing) page.once('dialog', dialog => dialog.accept());
     await (await picker).setFiles({ name: 'backup.zip', mimeType: 'application/zip', buffer: zip });
+    return images;
+}
+
+export async function restorePool(page, zip) {
+    const images = await chooseReplacement(page, zip, false);
     await images.getByText('second.png', { exact: true }).waitFor();
     await commitPool(page);
 }
 
-export async function applyConfig(page, json) {
+// Exercise replacement with a real browser transaction and existing artwork. The first add
+// has already been queued when the browser refuses the second one.
+async function failReplacement(page, zip) {
+    const saved = () => page.evaluate(() => localStorage.getItem('tempera_tuning'));
+    const previous = await saved();
+    const rows = await readVisualCache(page, 'tempera_layer_image_');
+    assert.equal(rows.length, 2);
+    await page.evaluate(() => {
+        const add = IDBObjectStore.prototype.add;
+        window.__imageWrites = 0;
+        IDBObjectStore.prototype.add = function (value, ...args) {
+            if (value.key?.startsWith('tempera_layer_image_') && ++window.__imageWrites === 2) {
+                IDBObjectStore.prototype.add = add;
+                throw new DOMException('Insufficient space for second image', 'QuotaExceededError');
+            }
+            return add.call(this, value, ...args);
+        };
+    });
+    await chooseReplacement(page, zip, true);
+    await page.getByRole('alert').filter({ hasText: '导入失败，原有图片未更改' }).waitFor();
+    assert.equal(await page.evaluate(() => window.__imageWrites), 2);
+    await commitPool(page);
+    assert.equal(await saved(), previous);
+    assert.deepEqual(await readVisualCache(page, 'tempera_layer_image_'), rows);
+}
+
+async function loadConfig(page, json) {
     const controls = await configuration(page);
     await controls.locator('input[type=file]').setInputFiles({ name: 'settings.json', mimeType: 'application/json', buffer: Buffer.from(json) });
     await controls.getByText('已读取配置，点击“应用配置”即可使用。', { exact: true }).waitFor();
+    return controls;
+}
+
+export async function applyConfig(page, json) {
+    const controls = await loadConfig(page, json);
     await prefer(controls, '应用配置').click();
     await controls.getByText('视觉配置已应用。', { exact: true }).waitFor();
+}
+
+// Fail after the font scale has already changed. Verify disk and store state, then reload.
+async function failConfigWrite(page, config) {
+    const controls = await loadConfig(page, JSON.stringify({ ...config, lyricsFontScale: 1.33, desktopSettingsTransparency: 85 }));
+    const snapshot = () => page.evaluate(() => ['tempera_tuning', 'lyrics_font_scale', 'folia.desktop.settingsTransparency.v1',
+        'folia.desktop.mode.v1'].map(key => localStorage.getItem(key)));
+    const before = await snapshot();
+    await page.evaluate(() => {
+        const write = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+            if (key === 'folia.desktop.settingsTransparency.v1') {
+                Storage.prototype.setItem = write;
+                window.__scaleAtQuota = localStorage.getItem('lyrics_font_scale');
+                throw new DOMException('Simulated quota failure', 'QuotaExceededError');
+            }
+            return write.call(this, key, value);
+        };
+    });
+    await prefer(controls, '应用配置').click();
+    await controls.getByText('Simulated quota failure', { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => window.__scaleAtQuota), '1.33');
+    assert.deepEqual(await snapshot(), before);
+    await prefer(controls, '复制 JSON').click();
+    assert.equal(JSON.parse(await controls.locator('textarea').inputValue()).lyricsFontScale, 1.28);
 }
 
 export async function readSavedImages(page) {
@@ -97,6 +158,8 @@ export async function readSavedImages(page) {
 }
 
 export async function verifyDesktopBackup(page, browser, song) {
+    const desktopUrl = page.url();
+    page.setDefaultTimeout(90_000);
     const files = {};
     let job;
     await page.exposeFunction('backupWrite', value => {
@@ -140,13 +203,17 @@ export async function verifyDesktopBackup(page, browser, song) {
     config.visualizerTunings.tempera.layerImages = expected.map(id => ({ id }));
     config.temperaTuning.layerImages = [];
     config.lyricsFontScale = 1.28;
+    // A software-rendered Tempera scene on the source page can saturate a small CI runner.
+    // End the source context before restoring, just as on two separate installations.
+    await page.close();
     const fresh = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    fresh.setDefaultTimeout(90_000);
     try {
         const errors = [];
         fresh.on('pageerror', error => errors.push(error.message));
         await installDesktopBridgeMock(fresh);
         const visit = async () => {
-            await fresh.goto(page.url(), { waitUntil: 'networkidle' });
+            await fresh.goto(desktopUrl, { waitUntil: 'networkidle' });
             await fresh.waitForFunction(() => window.__foliaReadyAt !== null);
             await fresh.evaluate(song => {
                 window.__foliaEmit('session', song);
@@ -159,10 +226,12 @@ export async function verifyDesktopBackup(page, browser, song) {
         assert.deepEqual(await readSavedImages(fresh), []);
         await restorePool(fresh, files.zip);
         await applyConfig(fresh, JSON.stringify(config));
+        await failConfigWrite(fresh, config);
+        await failReplacement(fresh, files.zip);
         await visit();
         assert.equal(await fresh.evaluate(() => localStorage.getItem('lyrics_font_scale')), '1.28');
         assert.deepEqual(await readSavedImages(fresh), originals);
         assert.deepEqual(errors, []);
     } finally { await fresh.close(); }
-    console.log('PASS fresh profile JSON + ZIP restore, legacy placement isolation, SHA-256 after reload');
+    console.log('PASS fresh profile JSON + ZIP restore, legacy placement isolation, quota rollback, SHA-256 after reload');
 }

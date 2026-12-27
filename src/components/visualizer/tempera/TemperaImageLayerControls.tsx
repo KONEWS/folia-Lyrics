@@ -290,7 +290,6 @@ const TemperaImageLayerControls: React.FC<TemperaImageLayerControlsProps> = ({
         setBusy('exporting');
         try {
             const archive = await createTemperaImageArchive({ layerImages: draft.layerImages });
-            if (archive.exported === 0 || archive.skipped) throw new Error('Incomplete image backup');
             const name = sanitizeDownloadFileName(
                 // Falls back to the shipped Chinese name: the key is new and a stale locale
                 // file would otherwise name the file after the raw key.

@@ -20,7 +20,7 @@ const seed = async () => {
         images.push({ ...DEFAULT_TEMPERA_LAYER_IMAGE, id: entry.id, name: entry.name, align: side });
     }
     const archive = await createTemperaImageArchive({ layerImages: images });
-    expect([archive.exported, archive.skipped]).toEqual([2, 0]);
+    expect(archive.exported).toBe(2);
     return { images, bytes: new Uint8Array(await archive.blob.arrayBuffer()) };
 };
 
@@ -41,6 +41,14 @@ describe('Tempera image backup', () => {
         const blobs = await loadTemperaLayerImageBlobs(restored);
         expect(blobs.size).toBe(2);
         for (const item of restored) expect(await blobs.get(item.id)?.text()).toContain(item.align);
+    });
+
+    it('will not offer an incomplete or ambiguous replacement for an existing ZIP', async () => {
+        const { images } = await seed();
+        await expect(createTemperaImageArchive({ layerImages: [images[0], images[0]] })).rejects.toThrow();
+        await table.delete('tempera_layer_image_' + images[1].id);
+        await expect(createTemperaImageArchive({ layerImages: images })).rejects.toThrow('Missing canvas image');
+        expect((await loadTemperaLayerImageBlobs(images)).size).toBe(1);
     });
 
     it('rolls back the first row when the next write exceeds quota', async () => {
@@ -86,6 +94,10 @@ describe('Tempera image backup', () => {
         const files = unzipSync(bytes);
         files['meta.json'] = strToU8(JSON.stringify({ kind: 'folia-tempera-pool', schemaVersion: 1, imageCount: 2 }));
         const archive = file(zipSync(files));
+        const path = Object.keys(files).find(name => name.startsWith('images/'))!;
+        files[path.replace('.svg', '.longer.svg')] = files[path];
+        delete files[path];
+        await expect(unpack(file(zipSync(files)))).rejects.toThrow();
         expect((await readTemperaImageArchiveFile(archive, { existing: [], maxImages: 1 })).layerImages).toHaveLength(0);
         expect(await table.count()).toBe(2);
         expect((await unpack(archive)).layerImages).toHaveLength(2);

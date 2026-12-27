@@ -50,8 +50,11 @@ export class TemperaArchiveTooLargeError extends Error {
  */
 const probeUncompressedSize = (bytes: Uint8Array): number => {
     let total = 0;
+    const paths = new Set<string>();
     unzipSync(bytes, {
         filter: file => {
+            if (paths.has(file.name)) throw new Error('Duplicate backup entry');
+            paths.add(file.name);
             total += file.originalSize;
             return false;
         },
@@ -67,8 +70,6 @@ export interface TemperaImageArchiveExportResult {
     blob: Blob;
     /** Placements whose bytes made it into the zip. */
     exported: number;
-    /** Placements left out because their file was gone from IndexedDB. */
-    skipped: number;
 }
 
 export interface TemperaImageArchiveImportResult {
@@ -85,7 +86,8 @@ const digest = async (bytes: Uint8Array) => {
 };
 
 // Check bytes before touching the database. Existing v1 exports have no digest, so also decode in WebView.
-async function verifyImage(file: File) {
+async function verifyImage(file: Blob) {
+    if (!file.size) throw new Error('Empty canvas image');
     if (typeof Image === 'undefined') return;
     const image = new Image();
     const url = URL.createObjectURL(file);
@@ -117,35 +119,28 @@ const runUnzip = (bytes: Uint8Array): Promise<Unzipped> => new Promise((resolve,
     unzip(bytes, (error, files) => (error ? reject(error) : resolve(files)));
 });
 
-/**
- * Reads the whole pool - placements and files - into a zip. Entries whose file has gone
- * missing are dropped from the manifest instead of producing a zip with holes in it: importing
- * that back would restore placements that can never resolve to a picture. The two counts are
- * returned because a backup that silently holds fewer pictures than the pool shows is worse than
- * one that says so at the moment it is taken.
- */
+// Only offer a file for saving if every placement has a distinct, readable image.
+// Decode sequentially so full-resolution assets do not all need a pixel buffer at once.
 export const createTemperaImageArchive = async (
     snapshot: TemperaImagePoolSnapshot,
 ): Promise<TemperaImageArchiveExportResult> => {
     const files: Record<string, Uint8Array> = {};
-    const digests: Record<string, string> = {};
+    const digests: Record<string, string> = Object.create(null);
     let uncompressed = 0;
-    const keptIds = new Set<string>();
-
-    await Promise.all(snapshot.layerImages.map(async image => {
-        const stored = await getTemperaLayerImage(image.id).catch(() => null);
-        if (!stored?.blob) return;
+    const ordered = snapshot.layerImages;
+    if (!ordered.length || ordered.length > TEMPERA_MAX_LAYER_IMAGES || new Set(ordered.map(image => image.id)).size !== ordered.length)
+        throw new Error('Invalid image pool');
+    for (const image of ordered) {
+        const stored = await getTemperaLayerImage(image.id);
+        if (!stored?.blob) throw new Error('Missing canvas image');
         uncompressed += stored.blob.size;
         if (uncompressed > TEMPERA_ARCHIVE_MAX_UNCOMPRESSED_BYTES) throw new TemperaArchiveTooLargeError();
+        await verifyImage(stored.blob);
         const bytes = new Uint8Array(await stored.blob.arrayBuffer());
         files[buildTemperaArchiveEntryPath(image, stored.mimeType || stored.blob.type)] = bytes;
         digests[image.id] = await digest(bytes);
-        keptIds.add(image.id);
-    }));
-
-    // Order matters: the pool is rendered in array order, so the zip has to replay the same
-    // pool rather than a shuffled one.
-    const ordered = snapshot.layerImages.filter(image => keptIds.has(image.id));
+    }
+    if (collectTemperaArchiveEntries(files, ordered).length !== ordered.length) throw new Error('Invalid image placements');
     files['pool.json'] = encodeJson({ layerImages: ordered });
     files['meta.json'] = encodeJson({
         kind: ARCHIVE_KIND,
@@ -160,7 +155,6 @@ export const createTemperaImageArchive = async (
     return {
         blob: new Blob([await runZip(files)], { type: 'application/zip' }),
         exported: ordered.length,
-        skipped: snapshot.layerImages.length - ordered.length,
     };
 };
 
@@ -197,7 +191,7 @@ export const readTemperaImageArchiveFile = async (
     // Missing or duplicate rows must never turn a replacement into a partial restore.
     if (!entries.length || entries.length !== manifest.length || new Set(entries.map(row => row.image.id)).size !== entries.length
         || (meta.imageCount !== undefined && meta.imageCount !== entries.length)
-        || (meta.poolDigest !== undefined && meta.poolDigest !== await digest(files['pool.json']))) {
+        || ((meta.digests !== undefined || meta.poolDigest !== undefined) && meta.poolDigest !== await digest(files['pool.json']))) {
         throw new Error('Incomplete or damaged image backup');
     }
     if (entries.length + options.existing.length > maxImages) {

@@ -52,16 +52,28 @@ internal static class BackupChecks
         Transfer(dest, valid, true);
         check(File.ReadAllBytes(dest).SequenceEqual(valid), "multi-message JSON saved byte for byte");
         var archivePath = Path.Combine(root, "images.zip");
-        using var bytes = new MemoryStream();
-        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Create, true))
+        byte[] Archive(bool includeImage)
         {
-            zip.CreateEntry("pool.json");
-            zip.CreateEntry("meta.json");
-            using var image = zip.CreateEntry("images/sample.png").Open();
-            image.WriteByte(1);
+            using var bytes = new MemoryStream();
+            using (var zip = new ZipArchive(bytes, ZipArchiveMode.Create, true))
+            {
+                using (var pool = zip.CreateEntry("pool.json").Open())
+                    JsonSerializer.Serialize(pool, new { layerImages = new[] { new { id = "sample" } } });
+                using (var meta = zip.CreateEntry("meta.json").Open())
+                    JsonSerializer.Serialize(meta, new { kind = "folia-tempera-pool", schemaVersion = 1, imageCount = 1 });
+                if (includeImage)
+                {
+                    using var image = zip.CreateEntry("images/sample.svg").Open();
+                    image.Write("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>"u8);
+                }
+            }
+            return bytes.ToArray();
         }
-        Transfer(archivePath, bytes.ToArray(), false, "zip");
+        var original = Archive(true);
+        Transfer(archivePath, original, false, "zip");
         ExpectFailure(() => Transfer(archivePath, valid, true, "zip"));
-        check(File.ReadAllBytes(archivePath).SequenceEqual(bytes.ToArray()), "a failed ZIP replacement retains the old file");
+        ExpectFailure(() => Transfer(archivePath, Archive(false), true, "zip"));
+        ExpectFailure(() => Transfer(archivePath, original[..^12], true, "zip"));
+        check(File.ReadAllBytes(archivePath).SequenceEqual(original), "a failed ZIP replacement retains the old file");
     }
 }

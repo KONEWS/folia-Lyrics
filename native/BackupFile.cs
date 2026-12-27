@@ -41,6 +41,33 @@ internal sealed class BackupFile : IDisposable
         stream.Write(bytes);
     }
 
+    // Validate the small manifests on disk before overwriting a known-good archive.
+    // Image bytes were decoded and hashed in the renderer before it requested a destination.
+    private static void CheckArchive(ZipArchive archive)
+    {
+        JsonDocument ReadManifest(string name)
+        {
+            if (archive.GetEntry(name) is not { Length: > 0 and <= 1024 * 1024 } entry)
+                throw new InvalidDataException("Missing image backup manifest.");
+            using var input = entry.Open();
+            return JsonDocument.Parse(input);
+        }
+        using var meta = ReadManifest("meta.json");
+        using var pool = ReadManifest("pool.json");
+        var images = archive.Entries.Where(e => e.FullName.StartsWith("images/", StringComparison.Ordinal)).ToArray();
+        if (!meta.RootElement.TryGetProperty("kind", out var kind) || !kind.ValueEquals("folia-tempera-pool")
+            || !meta.RootElement.TryGetProperty("schemaVersion", out var version) || !version.TryGetInt32(out var schema) || schema != 1
+            || !meta.RootElement.TryGetProperty("imageCount", out var total) || !total.TryGetInt32(out var count)
+            || count <= 0 || images.Length != count || images.Any(e => e.Length == 0)
+            || !pool.RootElement.TryGetProperty("layerImages", out var placements) || placements.ValueKind != JsonValueKind.Array
+            || placements.GetArrayLength() != count)
+            throw new InvalidDataException("Invalid image backup.");
+        var ids = images.Select(image => Path.GetFileNameWithoutExtension(image.Name)).ToHashSet(StringComparer.Ordinal);
+        foreach (var placement in placements.EnumerateArray())
+            if (!placement.TryGetProperty("id", out var id) || id.GetString() is not { Length: > 0 } key || !ids.Remove(key))
+                throw new InvalidDataException("Missing backup image.");
+    }
+
     // Never replace the destination on a truncated message, a format mismatch or a failed flush.
     internal void Commit()
     {
@@ -57,9 +84,7 @@ internal sealed class BackupFile : IDisposable
         else
         {
             using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
-            if (archive.GetEntry("meta.json") is null || archive.GetEntry("pool.json") is null
-                || !archive.Entries.Any(e => e.FullName.StartsWith("images/", StringComparison.Ordinal) && e.Length > 0))
-                throw new InvalidDataException("Invalid image backup.");
+            CheckArchive(archive);
         }
         stream.Dispose();
         File.Move(temp, path, overwrite);
