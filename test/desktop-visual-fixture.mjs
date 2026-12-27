@@ -79,8 +79,8 @@ export async function waitVisual(page, expected) {
 // Use genuine pointer input and keep the pointer held while the settings draft changes.
 export async function dragVisualRange(page, range, fraction, whileHeld) {
   // A just-enabled row may still be clipped by its unfolding group, even when the input has a full-size box.
+  // The tab and its nested style panel also slide in independently, moving the thumb under the pointer.
   const thumb = await range.evaluate(async input => {
-    // A tab switch also slides both the section and the style card before the pointer can settle.
     for (let parent = input.parentElement; parent; parent = parent.parentElement) {
       if (!parent.matches('.st-unfold, .st-page-in')) continue;
       await Promise.allSettled(parent.getAnimations()
