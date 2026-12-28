@@ -1,4 +1,5 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { HarmonyTopContext } from './harmonyLayout';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, type MotionValue, useTransform } from 'framer-motion';
 import type { Line, LyricBackgroundVocal, SubtitleContentMode, Theme, Word } from '../../types';
 import { resolveThemeFontStack, resolveThemeFontWeight, resolveThemeTranslationFontStack } from '../../utils/fontStacks';
@@ -32,15 +33,6 @@ interface VisualizerHarmonyOverlayProps {
 }
 
 const EMPTY_HARMONY_SNAPSHOT: HarmonySnapshot = { signature: '', lines: [] };
-
-/** How far below the stage's top the harmony line sits, in the stage's pixels. */
-export const HARMONY_TOP_PX = 76;
-
-/**
- * Where the harmony line sits instead. A preview that crops the stage's top (VisPlaygroundSampleStage)
- * moves it so the line keeps its distance below the box's top; elsewhere it stays HARMONY_TOP_PX.
- */
-export const HarmonyTopContext = createContext(HARMONY_TOP_PX);
 
 interface HarmonyTextPart {
     key: string;
@@ -221,6 +213,7 @@ const VisualizerHarmonyOverlay: React.FC<VisualizerHarmonyOverlayProps> = ({
             {snapshot.lines.length > 0 && (
                 <motion.div
                     key="visualizer-harmony-overlay"
+                    data-visualizer-harmony
                     initial={{ opacity: 0, y: -12 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -12 }}

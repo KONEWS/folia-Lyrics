@@ -33,14 +33,17 @@
 | 被依赖量级 | 模块 |
 | --- | --- |
 | 256+ | `src/types.ts` |
+| 64+ | `src/components/visualizer/definition.ts` |
 | 32+ | `src/components/modal/settings/kit/index.ts` |
-| 32+ | `src/components/visualizer/definition.ts` |
 | 32+ | `src/components/visualizer/hanabi/types.ts` |
 | 32+ | `src/components/visualizer/machi/engine/materials.ts` |
 | 32+ | `src/components/visualizer/tuningDefinition.ts` |
+| 32+ | `src/components/visualizer/visualizerSeedHash.ts` |
 | 32+ | `src/desktopLyrics/bridge.ts` |
 | 32+ | `src/i18n/config.ts` |
+| 32+ | `src/services/beatFx/beatEffects.ts` |
 | 32+ | `src/stores/useVisualizerSettingsStore.ts` |
+| 32+ | `src/utils/colorMix.ts` |
 | 32+ | `src/utils/fontStacks.ts` |
 | 32+ | `src/utils/lyricRenderQuality.ts` |
 | 32+ | `src/utils/lyrics/graphemeTiming.ts` |
@@ -50,6 +53,10 @@
 
 这些地方用 `import.meta.glob` 自动发现成员，**清单随目录变化，不要手写**。
 以下是当前的完整展开：
+
+### `src/components/scenes/registry.ts`
+
+- `src/components/scenes/cinema/entry.ts`
 
 ### `src/components/visualizer/backgrounds/registry.tsx`
 
@@ -70,6 +77,8 @@
 - `src/components/visualizer/hanabi/entry.tsx`
 - `src/components/visualizer/lumiere/entry.tsx`
 - `src/components/visualizer/machi/entry.tsx`
+- `src/components/visualizer/metaphor/entry.tsx`
+- `src/components/visualizer/miro/entry.tsx`
 - `src/components/visualizer/monet/entry.tsx`
 - `src/components/visualizer/nebbia/entry.tsx`
 - `src/components/visualizer/partita/entry.tsx`
@@ -78,6 +87,7 @@
 - `src/components/visualizer/still/entry.tsx`
 - `src/components/visualizer/tempera/entry.tsx`
 - `src/components/visualizer/tilt/entry.tsx`
+- `src/components/visualizer/tune/entry.tsx`
 
 ### `src/components/visualizer/tuningRegistry.ts`
 
@@ -94,6 +104,8 @@
 - `src/components/visualizer/hanabi/tuning.ts`
 - `src/components/visualizer/lumiere/tuning.ts`
 - `src/components/visualizer/machi/tuning.ts`
+- `src/components/visualizer/metaphor/tuning.ts`
+- `src/components/visualizer/miro/tuning.ts`
 - `src/components/visualizer/monet/tuning.ts`
 - `src/components/visualizer/nebbia/tuning.ts`
 - `src/components/visualizer/partita/tuning.ts`
@@ -101,6 +113,7 @@
 - `src/components/visualizer/sonnet/tuning.ts`
 - `src/components/visualizer/tempera/tuning.ts`
 - `src/components/visualizer/tilt/tuning.ts`
+- `src/components/visualizer/tune/tuning.ts`
 
 ## 分层边界违规
 

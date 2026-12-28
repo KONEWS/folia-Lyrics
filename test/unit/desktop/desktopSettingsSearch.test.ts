@@ -17,6 +17,7 @@ function translate(key: string): string {
 const PANEL_FILES = [
   'settingsPanels.tsx', 'monet/MonetSettingsPanel.tsx', 'pendolo/PendoloSettingsPanel.tsx',
   'sonnet/SonnetSettingsPanel.tsx', 'tempera/TemperaSettingsPanel.tsx', 'lumiere/LumiereSettingsPanel.tsx', 'hanabi/HanabiSettingsPanel.tsx',
+  'metaphor/MetaphorSettingsPanel.tsx',
   'diorama/DioramaGeometrySettings.tsx', 'diorama/DioramaParticleAppearanceSettings.tsx', 'diorama/DioramaEffectSettings.tsx',
   'backgrounds/common/CommonBackgroundSettingsCard.tsx', 'backgrounds/monet/MonetBackgroundSettingsCard.tsx',
   'backgrounds/latent/LatentBackgroundSettingsCard.tsx', 'backgrounds/sora/SoraBackgroundSettingsCard.tsx',
@@ -28,6 +29,18 @@ const PANEL_FILES = [
 ];
 
 describe('desktop settings search', () => {
+  it('routes all visual controls into the single studio without a desktop options overlay', () => {
+    const entry = (key: string) => index.find(item => item.key === key);
+    expect(entry('common.desktopVisual.frameRate')).toMatchObject({ section: 'global', breadcrumb: '歌词样式设置 · 全局' });
+    expect(entry('common.options.lyricRenderScale')?.section).toBe('global');
+    expect(entry('common.ui.scene')?.section).toBe('global');
+    expect(entry('common.ui.sceneSeat')).toMatchObject({ section: 'global', label: translate('ui.sceneSeat'),
+      context: translate('ui.sceneSettings'), fallback: translate('ui.scene') });
+    expect(entry('common.desktopVisual.configInput')?.section).toBe('global');
+    expect(entry('common.options.fontFamily')?.section).toBe('common');
+    expect(entry('subtitle.options.fontFamily')?.label).toBe(translate('options.subtitleFontFamily'));
+    expect(entry('visualizer.desktopVisual.previewTitle')?.section).toBe('common');
+  });
   it('indexes every built-in mode and background before their panels are opened', () => {
     expect(new Set(index.filter(entry => entry.mode).map(entry => entry.mode))).toEqual(new Set(BUILTIN_VISUALIZER_MODES));
     expect(new Set(index.filter(entry => entry.background).map(entry => entry.background))).toEqual(new Set(BUILTIN_VISUALIZER_BACKGROUND_MODES.filter(mode => mode !== 'url')));
@@ -117,6 +130,8 @@ describe('desktop settings search', () => {
     expect(searchDesktopSettings(index, '随机候选')[0]).toMatchObject({ key: 'visualizer.options.randomPool', fallback: translate('commandPalette.commands.visualizer-toggle-random-per-song.title') });
     expect(searchDesktopSettings(index, '重抽')[0].key).toBe('visualizer.options.randomVisualizerReroll');
     expect(searchDesktopSettings(index, '云阶 快捷参数').some(entry => entry.mode === 'partita')).toBe(true);
+    expect(searchDesktopSettings(index, '隐喻 关键字着色')[0]).toMatchObject({ mode: 'metaphor', section: 'visualizer', label: '关键字着色' });
+    expect(searchDesktopSettings(index, '湮灭对撞 强度')[0]).toMatchObject({ mode: 'metaphor', fallback: '湮灭对撞' });
     expect(searchDesktopSettings(index, '莫奈背景 quick controls').some(entry => entry.background === 'monet')).toBe(true);
     expect(index.find(entry => entry.key === 'subtitle.options.hidePlayerTranslationSubtitle')?.label).toBe(translate('options.hidePlayerTranslationSubtitle'));
     expect(index.some(entry => entry.key === 'background.options.videoLayerUrl')).toBe(false);
@@ -125,8 +140,8 @@ describe('desktop settings search', () => {
   });
 
   it('scopes repeated beat strengths to their offered effect and leaves retired effects out', () => {
-    const strengths = index.filter(entry => entry.key.includes('.beat.') && entry.key.endsWith('.strength'));
-    expect(strengths.map(entry => entry.context).sort()).toEqual(VISUALIZER_REGISTRY.flatMap(entry => offeredBeatEffects(entry.beatEffects).map(effect => translate(effect.nameKey))).sort());
+    const strengths = index.filter(entry => entry.key.includes('.beat.') && /\.strength(?:\.\w+)?$/.test(entry.key));
+    expect(strengths.map(entry => entry.context).sort()).toEqual(VISUALIZER_REGISTRY.flatMap(entry => offeredBeatEffects(entry.beatEffects).flatMap(effect => Array(effect.parts?.length || 1).fill(translate(effect.nameKey)))).sort());
     expect(searchDesktopSettings(index, '随拍推镜 强度')).toEqual([expect.objectContaining({ mode: 'hanabi', context: translate('options.beatEffect_hanabiBeatPulse'), fallback: translate('options.beatEffect_hanabiBeatPulse') })]);
     expect(searchDesktopSettings(index, '齿轮随拍')).toEqual([]);
     expect(searchDesktopSettings(index, '潮汐脉动')).toEqual([]);

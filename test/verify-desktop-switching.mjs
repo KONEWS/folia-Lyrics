@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { setTimeout as wait } from 'node:timers/promises';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright';
@@ -81,7 +82,7 @@ try {
     args: ['--no-proxy-server', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--disable-gpu-sandbox'] });
   for (const mode of ['classic', 'lumiere']) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
-    // Install before React/Motion/Pixi capture timers; only the final font handover pauses this clock.
+    // Install before React/Motion/Pixi capture timers. The two slow handovers pause this clock.
     await page.clock.install();
     page.on('pageerror', error => errors.push(`${mode}: ${error}`));
     page.on('console', message => {
@@ -108,6 +109,14 @@ try {
     const requests = () => page.evaluate(() => window.__foliaParserProbe.requests.length);
     const waitText = text => page.waitForFunction(text => window.__foliaReadSwitchScene?.()?.lines[0]?.fullText === text, text);
     const begin = label => page.evaluate(label => window.__foliaBeginSwitchTrace(label), `${mode}: ${label}`);
+    // Worker messages and React commits arrive on real tasks even while the page's RAF clock is stopped.
+    const observePaused = async (ready, reason) => {
+      const deadline = Date.now() + 8000;
+      while (!await page.evaluate(ready)) {
+        assert(Date.now() < deadline, `${mode}: ${reason}`);
+        await wait(20);
+      }
+    };
     const finish = async (expectedStable = true) => {
       const sample = await page.evaluate(() => window.__foliaSwitchTrace.finish()); samples.push(sample);
       if (expectedStable) {
@@ -183,29 +192,36 @@ try {
     const lateSample = await finish(); lateSample.workerParses = await requests() - beforeLate;
     checks.push(`${mode}: fast new-player handover keeps the renderer while late old Worker results cannot overwrite new lyrics`);
 
+    const handoverMs = await page.evaluate(async () => (await import('/src/desktopLyrics/DesktopStage.tsx')).DESKTOP_HANDOVER_MS);
+    assert.equal(handoverMs, 200, 'the desktop handover deadline is 200 ms');
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
     await begin('slow new-player handover releases the old scene');
     const oldTime = await page.evaluate(() => window.__foliaReadSwitchScene().currentTime.get());
     const slow = { ...nextSong, key: `slow-${mode}`, title: 'SLOW SONG', sessionId: `slow-session-${mode}`, position: 43 };
     await page.evaluate(() => { window.__foliaSwitchGate.marker = 'SLOW'; });
     await emit('session', { ...slow, sequence: ++sequence });
     await emit('lyrics', packet('SLOW', { key: slow.key, title: slow.title }));
-    await page.waitForFunction(() => window.__foliaSwitchGate.pending.length === 1);
+    await observePaused(() => window.__foliaSwitchGate.pending.length === 1, 'slow parser result did not arrive');
     await emit('clock', { ...slow, playing: true, sequence: ++sequence });
+    await page.clock.runFor(handoverMs - 1);
     assert.equal(await page.evaluate(() => window.__foliaReadSwitchScene()?.currentTime.get()), oldTime,
       `${mode}: outgoing scene never advances to the incoming player's time`);
     assert.equal(await page.evaluate(() => window.__foliaReadSwitchScene()?.paused), true);
-    await page.locator('.desktop-stage .waiting-screen').waitFor({ timeout: 3000 });
+    await page.clock.runFor(1);
+    await observePaused(() => Boolean(document.querySelector('.desktop-stage .waiting-screen')), 'waiting screen missing at deadline');
     const slowSample = await finish(false);
+    assert.equal(slowSample.elapsedMs, handoverMs);
     assert.equal(slowSample.shellDetachments, 1, `${mode}: slow matching releases the old renderer once`);
     assert.equal(slowSample.retainedCanvases, 0);
+    await page.clock.resume();
+    await page.locator('.desktop-stage .waiting-screen').waitFor({ timeout: 3000 });
     await page.evaluate(() => window.__foliaSwitchGate.release()); await waitText('SLOW CURRENT');
     if (mode === 'lumiere') await page.locator('.desktop-stage canvas').first().waitFor({ timeout: 30000 });
     checks.push(`${mode}: slow matching freezes the outgoing song, releases its renderer after the grace period, and resumes on the current lyrics`);
 
     await emit('clock', { ...slow, playing: false, sequence: ++sequence });
     const frozenFontTime = await page.evaluate(() => window.__foliaReadSwitchScene().currentTime.get());
-    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
-    const handoverMs = await page.evaluate(async () => (await import('/src/desktopLyrics/DesktopStage.tsx')).DESKTOP_HANDOVER_MS);
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
     await begin('delayed-font handover');
     let releaseFont;
     const delayedFont = new Promise(done => { releaseFont = done; });
@@ -234,7 +250,7 @@ try {
       assert.equal(scene.sameLines, true); assert.equal(scene.sameShell, true);
       try {
         await page.clock.runFor(1);
-        await page.locator('.desktop-stage > *').waitFor({ state: 'detached', timeout: 3000 });
+        await observePaused(() => !document.querySelector('.desktop-stage > *'), 'the expired renderer stayed attached');
       } catch (error) {
         const diagnostic = await page.evaluate(() => {
           const props = window.__foliaReadSwitchScene();
@@ -246,6 +262,7 @@ try {
         throw error;
       }
       const fontSample = await finish(false);
+      assert.equal(fontSample.elapsedMs, handoverMs);
       assert.equal(fontSample.shellDetachments, 1, `${mode}: font handover releases the outgoing renderer once at the deadline`);
       assert.equal(fontSample.retainedCanvases, 0);
       releaseFont(); await page.clock.resume(); await waitText('FONT CURRENT');

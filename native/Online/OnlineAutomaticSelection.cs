@@ -22,7 +22,7 @@ internal sealed partial class OnlineLyrics
         async Task<InspectedCandidate?> FirstWord(IEnumerable<LyricCandidate> source, bool qq)
         {
             var ranked = source.Where(candidate => candidate.Available).OrderByDescending(candidate => candidate.Score)
-                .ThenBy(candidate => Array.IndexOf(ProviderIds, candidate.Provider)).ToArray();
+                .ThenBy(candidate => Array.IndexOf(ProviderIds, candidate.Provider)).ThenByDescending(candidate => candidate.Similarity).ToArray();
             foreach (var batch in ranked.Chunk(3))
             {
                 using var batchWork = CancellationTokenSource.CreateLinkedTokenSource(token);

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseLyricsByFormat } from '../../../src/utils/lyrics/parserCore';
 import { parseLyricsAsync } from '../../../src/utils/lyrics/workerClient';
 import { buildFoliaLyricDocument, serializeFoliaLyricDocument } from '../../../src/utils/lyrics/foliaLyricDocument';
+import { findSourceChorusStart } from '../../../src/desktopLyrics/progressChorusMarker';
 import { parseDesktopLyrics } from '../../../src/desktopLyrics/parseDesktopLyrics';
 import type { LyricPacket } from '../../../src/desktopLyrics/bridge';
 
@@ -65,6 +66,12 @@ describe('desktop parser routing', () => {
     expect(parsed?.lines.find(line => line.fullText === '你好')?.words.map(word => [word.startTime, word.endTime])).toEqual([[1, 2], [2, 3]]);
     expect(parseLyricsAsync).toHaveBeenCalled();
     expect(vi.mocked(parseLyricsAsync).mock.calls.at(-1)?.[0]).toBe('ttml');
+  });
+  it('uses the TTML song part as the source of the chorus marker', async () => {
+    const verse = await parseDesktopLyrics({ ...base, format: 'ttml', content: ttml });
+    const chorus = await parseDesktopLyrics({ ...base, format: 'ttml', content: ttml.replace('Verse', 'Chorus') });
+    expect(findSourceChorusStart(verse!)).toBeNull();
+    expect(findSourceChorusStart(chorus!)).toBe(1);
   });
   it('imports FIA precise timing directly without creating a worker request', async () => {
     const lyrics = { isWordByWord: true, lines: [{ fullText: '你好', translation: 'Hello', startTime: 1, endTime: 3,

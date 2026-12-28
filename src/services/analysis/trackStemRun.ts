@@ -48,6 +48,8 @@ interface TaskEntry {
 interface TrackRun {
     key: string;
     entries: TaskEntry[];
+    /** Number of segments once decoded, so a late release can distinguish completed work. */
+    count: number | null;
     /** Answers still being worked out (a finish or a stop). */
     pending: Promise<void>[];
 }
@@ -66,7 +68,7 @@ export const stemTrackWanted = (key: string): boolean => wanted === key;
 /** Answers a task from `how` (its finish or its stop); a task that throws answers null. */
 const answer = (run: TrackRun, entry: TaskEntry, how: () => Promise<unknown>) => {
     entry.state = 'answering';
-    run.pending.push(how()
+    run.pending.push(Promise.resolve().then(how)
         .catch((error) => {
             console.warn(`[StemRun] ${run.key}: ${entry.task.kind} failed`, error);
             return null;
@@ -100,9 +102,10 @@ const readersNow = (run: TrackRun, track: StemTrack, count: number): StemReader[
 
 /** Decodes the track and runs its pass until every task has answered (see the header). */
 const drive = async (run: TrackRun, readBytes: () => Promise<ArrayBuffer | null>) => {
+    const wantedNow = () => stemTrackWanted(run.key) && run.entries.some(entry => entry.state === 'waiting');
     const bytes = await readBytes().catch(() => null);
-    const buffer = bytes ? await decodeTrackAtRate(run.key, STEM_RATE, bytes, decodeAtRate, 'stems', 'own') : null;
-    if (!buffer) {
+    const buffer = bytes && wantedNow() ? await decodeTrackAtRate(run.key, STEM_RATE, bytes, decodeAtRate, 'stems', 'own') : null;
+    if (!buffer || !wantedNow()) {
         runs.delete(run.key);
         for (const entry of run.entries) if (entry.state === 'waiting') entry.settle(null);
         return;
@@ -110,12 +113,14 @@ const drive = async (run: TrackRun, readBytes: () => Promise<ArrayBuffer | null>
     const left = buffer.getChannelData(0);
     const track: StemTrack = { key: run.key, left, right: buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : left };
     const count = stemSegmentStarts(left.length).length;
+    run.count = count;
     const done = await runStemPass({
         left: track.left,
         right: track.right,
         key: run.key,
         readers: () => readersNow(run, track, count),
-        keepGoing: () => wanted === run.key,
+        keepGoing: () => stemTrackWanted(run.key),
+        stillFed: reader => run.entries.some(entry => entry.state === 'reading' && entry.opened!.readers.includes(reader)),
     });
     // Anything asked for after this answers from a run of its own.
     runs.delete(run.key);
@@ -141,7 +146,7 @@ export const runTrackStems = <T>(key: string, readBytes: () => Promise<ArrayBuff
         existing.entries.push(entry);
         return entry.answer as Promise<T | null>;
     }
-    const run: TrackRun = { key, entries: [entry], pending: [] };
+    const run: TrackRun = { key, entries: [entry], pending: [], count: null };
     runs.set(key, run);
     void drive(run, readBytes).catch((error) => {
         console.warn(`[StemRun] ${key}: failed`, error);
@@ -161,5 +166,7 @@ export const releaseTrackStems = (key: string, kind: string): void => {
         entry.settle(null);
         return;
     }
-    answer(run, entry, entry.opened!.stop);
+    // Once every segment is in, the current read must finish and publish the complete result.
+    const count = run.count;
+    if (count === null || entry.opened!.readers.some(reader => reader.next < count)) answer(run, entry, entry.opened!.stop);
 };

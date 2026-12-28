@@ -8,6 +8,8 @@ var root = Path.GetFullPath(DataFiles.Root);
 Directory.CreateDirectory(root);
 try
 {
+    SynchronizedLyricsChecks.Run(Check);
+    await FiaFileChecks.Run(Check, root);
     var host = new MainWindow();
     Check(host.SaveTopmost(false), "initial preferences save succeeds");
     Check(host.Messages.Count == 1 && host.Messages[0].Type == "preferences", "successful saves publish preferences without an error notice");
@@ -51,6 +53,7 @@ try
     Check(library.HasSessionImportOverride(song), "a successful scan does not cancel this session's explicit imported choice");
     Check(DataFiles.Errors.Count == 3, "each actual IO failure is passed to the logger");
     Check(!Directory.EnumerateFiles(root, "*.tmp").Any(), "library failures also clean their temporary files");
+    BackupChecks.Run(Check, root);
     await DiscoveryPersistenceChecks.Run(Check, root);
     Console.WriteLine($"Persistence smoke checks passed: {checks}");
 }

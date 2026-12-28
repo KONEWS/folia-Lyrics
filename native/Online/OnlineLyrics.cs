@@ -54,7 +54,7 @@ internal sealed partial class OnlineLyrics : IDisposable
                 }
                 var page = await ready.WaitAsync(token); token.ThrowIfCancellationRequested();
                 remaining.Remove(ready);
-                var ranked = page.Candidates.Select(c => Rank(c, query)).DistinctBy(c => c.Key).OrderByDescending(c => c.Score).ToArray();
+                var ranked = page.Candidates.Select(c => Rank(c, query)).DistinctBy(c => c.Key).OrderByDescending(c => c.Score).ThenByDescending(c => c.Similarity).ToArray();
                 attempt = tryPage(ranked);
                 if (await attempt.WaitAsync(token)) break;
             }
@@ -114,7 +114,7 @@ internal sealed partial class OnlineLyrics : IDisposable
     }
     // Keep the requested source preference in the chooser; score still ranks versions within each source without changing eligibility.
     internal static IOrderedEnumerable<LyricCandidate> OrderCandidates(IEnumerable<LyricCandidate> candidates) => candidates
-        .OrderBy(c => Array.IndexOf(ProviderIds, c.Provider)).ThenByDescending(c => c.Score);
+        .OrderBy(c => Array.IndexOf(ProviderIds, c.Provider)).ThenByDescending(c => c.Score).ThenByDescending(c => c.Similarity);
     public Task<Lyrics?> Fetch(LyricCandidate candidate, Song song, CancellationToken token) => Task.Run(async () =>
     {
         var provider = providers.First(p => p.Id == candidate.Provider);
@@ -133,13 +133,41 @@ internal sealed partial class OnlineLyrics : IDisposable
     internal static LyricCandidate Rank(LyricCandidate c, LyricQuery q)
     {
         var title = Normalize(q.Title); var artist = Normalize(q.Artist); var album = Normalize(q.Album);
-        var titleMatch = title.Length > 0 && title == Normalize(c.Title);
-        var artistMatch = artist.Length > 0 && artist == Normalize(c.Artist);
+        var candidateTitle = Normalize(c.Title); var candidateArtist = Normalize(c.Artist);
+        var titleMatch = title.Length > 0 && title == candidateTitle;
+        var artistMatch = artist.Length > 0 && artist == candidateArtist;
         var albumMatch = album.Length > 0 && album == Normalize(c.Album);
         var durationMatch = q.Duration > 0 && c.Duration > 0 && Math.Abs(c.Duration - q.Duration) <= 2;
         var eligible = titleMatch && artistMatch && c.Available && (durationMatch || q.Duration <= 0 && albumMatch);
         var score = (titleMatch ? 45 : 0) + (artistMatch ? 30 : 0) + (durationMatch ? 15 : 0) + (albumMatch ? 8 : 0) + (c.Available ? 2 : 0);
-        return c with { Score = score, AutoEligible = eligible };
+        // Break ties within a source without inflating the exact-match score or changing eligibility or cache identities.
+        var similarity = 45 * TextSimilarity(title, candidateTitle) + 30 * TextSimilarity(artist, candidateArtist);
+        return c with { Score = score, AutoEligible = eligible, Similarity = similarity };
+    }
+    // Compare normalized CJK characters individually and alphabetic runs as adjacent pairs, so anagrams lose their advantage.
+    private static double TextSimilarity(string a, string b)
+    {
+        if (a.Length == 0 || b.Length == 0) return 0;
+        if (a == b) return 1;
+        if (a.Length > 512 || b.Length > 512) return 0; // Bound the extra work on untrusted provider metadata.
+        var left = Parts(a); var right = Parts(b);
+        var common = left.Count(right.Contains);
+        return (double)common / (left.Count + right.Count - common);
+
+        static HashSet<int> Parts(string value)
+        {
+            static bool Syllable(char ch) => ch is >= '\u3040' and <= '\u30ff' or >= '\u3400' and <= '\u9fff'
+                or >= '\uac00' and <= '\ud7af' or >= '\uf900' and <= '\ufaff';
+            var result = new HashSet<int>();
+            for (var i = 0; i < value.Length; i++)
+            {
+                var ch = value[i];
+                if (Syllable(ch)) result.Add(ch);
+                else if (i + 1 < value.Length && !Syllable(value[i + 1])) result.Add((ch << 16) | value[i + 1]);
+                else if (i == 0 || Syllable(value[i - 1])) result.Add(ch);
+            }
+            return result;
+        }
     }
     public void Dispose() => http?.Dispose();
 }

@@ -15,6 +15,22 @@ export const desktopModelForRequest = url => {
     return DESKTOP_MODEL_FILES.find(model => pathname === `${PREFIX}${model.file}`) ?? null;
 };
 
+/** Check the final ZIP inputs too, so a stale build directory cannot silently ship extra weights. */
+export function verifyDesktopPackagedModels(files, models = DESKTOP_MODEL_FILES) {
+    const expected = new Map(models.map(model => [`analysis-models/${model.file}`, model]));
+    for (const name of Object.keys(files)) {
+        if (!/^analysis-models\//i.test(name) && !/\.bin$/i.test(name)) continue;
+        if (!expected.has(name)) throw new Error(`[DesktopAnalysis] Unexpected model asset: ${name}`);
+    }
+    for (const [name, model] of expected) {
+        const bytes = files[name];
+        if (!bytes || bytes.byteLength !== model.bytes) throw new Error(`[DesktopAnalysis] Missing or incomplete ${name}`);
+        if (createHash('sha256').update(bytes).digest('hex') !== model.sha256) {
+            throw new Error(`[DesktopAnalysis] ${name} failed SHA-256 verification`);
+        }
+    }
+}
+
 export async function copyDesktopAnalysisModels(modelsDirectory, outputDirectory, models = DESKTOP_MODEL_FILES) {
     await mkdir(outputDirectory, { recursive: true });
     for (const model of models) {

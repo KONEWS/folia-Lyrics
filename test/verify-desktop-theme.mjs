@@ -87,11 +87,17 @@ export async function verifyDesktopTheme(page, song, output) {
 
   const common = await openVisualSettings(page, 'common');
   const slider = common.getByRole('slider', { name: '整体透明度', exact: true });
-  assert.equal(await style(slider, 'accentColor'), rgb.light, 'original settings sliders inherit the light blue accent');
+  // The settings kit paints its range track and active underline with --st-accent.
+  assert.equal(await slider.evaluate(input => getComputedStyle(input).getPropertyValue('--st-accent').trim().toLowerCase()), '#66ccff');
+  assert(await slider.evaluate(input => input.classList.contains('st-slider') && Boolean(input.style.getPropertyValue('--st-p'))));
   const selectedTab = visualDialog(page).getByRole('tab', { selected: true });
-  await settled(selectedTab);
-  assert.equal(await style(selectedTab, 'backgroundColor'), (await tokens(page))['--theme-active'], 'original settings selected tabs use the Ado emphasis');
+  const marker = visualDialog(page).locator('[data-tab-mark]');
+  await settled(visualDialog(page));
+  assert.equal(await style(marker, 'backgroundColor'), rgb.light, 'studio selection uses the same accent as the controls');
+  const target = await selectedTab.locator('[data-tab-mark-target]').boundingBox(), line = await marker.boundingBox();
+  assert(target && line && Math.abs(line.x - target.x) < 2 && Math.abs(line.width - target.width) < 2);
   await noThemeSelector();
+  await openVisualSettings(page, 'global');
   const config = visualSurface(page).locator('[data-visual-config]'); await config.locator('summary').click();
   const text = config.getByRole('textbox', { name: '视觉配置内容', exact: true });
   await config.getByRole('button', { name: '复制 JSON', exact: true }).click();
@@ -106,7 +112,8 @@ export async function verifyDesktopTheme(page, song, output) {
     await apply(value); await verifyFixed('visual-config-keeps-original-cover-preference');
   }
   await apply('{"lyricsFontStyle":"sans","desktopThemePreset":"cover"}'); await verifyFixed('legacy-preset-config-ignored');
-  await common.getByRole('button', { name: '默认', exact: true }).click(); await verifyFixed('common-default-keeps-original-cover-preference');
+  await openVisualSettings(page, 'common');
+  await visualDialog(page).getByRole('button', { name: '默认', exact: true }).click(); await verifyFixed('common-default-keeps-original-cover-preference');
   await closeVisualSettings(page);
   assert.equal(await page.evaluate(() => window.__foliaMockPreferences().coverTheme), false);
   checks.push('ordinary and visual settings expose no new theme selector; JSON/shortcode export omits the removed preset and legacy preset import never changes the native cover checkbox');

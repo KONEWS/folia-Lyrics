@@ -35,7 +35,11 @@ export async function verifyDesktopSegmentation(page, song, output, samples) {
     await page.keyboard.press('Escape'); await desktopSettingsPanel(page).waitFor({ state: 'detached' }); };
   await selectDesktopOption(page, '歌词样式', { value: 'classic' });
   await emitVisual(page, 'session', songA); await emitVisual(page, 'lyrics', packetA);
-  await page.waitForFunction(() => window.__foliaReadVisualizerProps?.()?.lines[0]?.fullText === '春风吹过原野');
+  // Song replacement hands over the clock at the first frame. Measure only the new, paused timeline.
+  await page.waitForFunction(position => {
+    const props = window.__foliaReadVisualizerProps?.();
+    return props?.lines[0]?.fullText === '春风吹过原野' && props.currentTime.get() === position;
+  }, songA.position);
   const before = await readVisual(page);
   await page.evaluate(() => { const props = window.__foliaReadVisualizerProps(); window.__foliaSegmentationOriginalWords = props.lines[0].words; window.__foliaSegmentationOriginalClock = props.currentTime; });
   await open();

@@ -8,6 +8,7 @@ import { NebbiaMaskGl } from './nebbiaMaskGl';
 import { canRenderFogToFloat, NebbiaProgramBuild } from './nebbiaPrograms';
 import type { NebbiaSegments } from './nebbiaSegments';
 import { NebbiaSnowGl } from './nebbiaSnowGl';
+import { NebbiaFireflyGl } from './nebbiaFireflyGl';
 import type { NebbiaGlass, NebbiaWindowScene } from './types';
 
 // src/components/visualizer/nebbia/nebbiaGl.ts
@@ -25,9 +26,9 @@ type Locations = Record<string, WebGLUniformLocation | null>;
 // 街景（两个程序都有）读的 uniform；其余只在主画面
 const PALETTE_UNIFORMS = ['uSky0', 'uSky1', 'uLa', 'uLb', 'uLc'];
 // 水族箱的（uJelly 这些）在街景的程序里取不到位置，设了也没事
-const SCENE_UNIFORMS = ['uRes', 'uSceneShift', 'uTime', 'uBus', 'uNeon', ...PALETTE_UNIFORMS, 'uSpotSrc', 'uSpotSrc2', 'uSpotTgt', 'uSpotR', 'uSpotI', 'uScenery', 'uBldOn', 'uBldGeo',
-    'uJelly', 'uJellyC', 'uJellyN', 'uBubbles', 'uSway', 'uBurst', 'uBurstN', 'uBeatRows'];
-const MAIN_UNIFORMS = [...SCENE_UNIFORMS, 'uDewGlint', 'uMist', 'uEdge', 'uRefract', 'uGlint', 'uGlassShift', 'uBreathOn', 'uBreathThick', 'uNoiseOn', 'uSeeThrough', 'uMistTint'];
+const SCENE_UNIFORMS = ['uRes', 'uSceneShift', 'uTime', 'uBus', 'uNeon', 'uSnowNight', 'uDay', 'uSnowLight', ...PALETTE_UNIFORMS, 'uSpotSrc', 'uSpotSrc2', 'uSpotTgt', 'uSpotR', 'uSpotI', 'uScenery', 'uBldOn', 'uBldGeo',
+    'uJelly', 'uJellyC', 'uJellyN', 'uBubbles', 'uSway', 'uBurst', 'uBurstN', 'uBeatRows', 'uWeedIdle'];
+const MAIN_UNIFORMS = [...SCENE_UNIFORMS, 'uDewGlint', 'uMist', 'uEdge', 'uRefract', 'uGlint', 'uGlassShift', 'uBreathOn', 'uBreathThick', 'uNoiseOn', 'uSeeThrough', 'uMistTint', 'uDirectWrite'];
 
 /** uScenery 里楼群那一位（nebbiaFrameUniforms.ts 的 SCENERY_BITS），和关着时给着色器的楼群缓存状态。 */
 const SCN_BUILDINGS = 1;
@@ -47,7 +48,7 @@ export class NebbiaGl {
     private U: Locations = {};
     private F: Locations = {};
     private B: Locations = {};
-    /** 楼群缓存，只有雨夜街景有（水族箱没有楼群，不建这几张纹理）。 */
+    /** 楼群缓存，只有细雨都市有（水族箱没有楼群，不建这几张纹理）。 */
     private readonly bld: NebbiaBuildingCache | null;
     private uView: WebGLUniformLocation | null = null;
     private uFogB: WebGLUniformLocation | null = null;
@@ -57,6 +58,8 @@ export class NebbiaGl {
     private readonly fogOK: boolean;
     private readonly noise: NebbiaNoiseTex;
     private readonly snow: NebbiaSnowGl | null;
+    /** 凝露玻璃上的萤虫；别的玻璃 null。 */
+    private readonly fireflies: NebbiaFireflyGl | null;
     private W = 1; private H = 1;
     private spriteReady = false;
     /** 白气纹理里是哪一版画布、多大（版本没变不重传）。 */
@@ -66,6 +69,8 @@ export class NebbiaGl {
     private instData = new Float32Array(0);
     /** 主题配色：编好之前先记下，编好时补上。 */
     private palette: number[][] | null = null;
+    /** 白天（1）还是夜晚（0）的街景：楼群缓存里的立面颜色靠它，编好之前先记下。 */
+    private dayOn = 0;
     /** 透明时雾的颜色（0..1 的 RGB），跟主题日夜。 */
     mistTint: [number, number, number] = [0.07, 0.08, 0.1];
     /** 精灵贴图加载好时调（这之前不画水珠）。 */
@@ -90,9 +95,11 @@ export class NebbiaGl {
         this.sprite = makeTex(gl, 5);
         this.fogGl = new NebbiaFogGl(gl, 6, this.fogOK, glass === 'dew' && !seeThrough ? 1 : null);
         this.breath = makeTex(gl, 8);
-        this.bld = scene === 'night' ? new NebbiaBuildingCache(gl, 9) : null;
+        this.bld = scene !== 'aquarium' ? new NebbiaBuildingCache(gl, 9) : null;
         this.noise = new NebbiaNoiseTex(gl, 15);
-        this.snow = glass === 'snow' ? new NebbiaSnowGl(gl, 1) : null;
+        // 雪夜街道窗外一直在下雪，融雪玻璃上贴着雪：雪花和贴窗的雪共用一个程序
+        this.snow = scene === 'snowNight' || glass === 'snow' ? new NebbiaSnowGl(gl, 1) : null;
+        this.fireflies = glass === 'dew' ? new NebbiaFireflyGl(gl) : null;
 
         this.spriteVao = gl.createVertexArray()!;
         gl.bindVertexArray(this.spriteVao);
@@ -117,7 +124,7 @@ export class NebbiaGl {
         if (this.linked) return true;
         if (!this.build.poll()) return false;
         const { gl } = this;
-        const { main, fog, sprite, mask, bldFill, flake } = this.build.programs;
+        const { main, fog, sprite, mask, bldFill, flake, firefly } = this.build.programs;
         this.mask.attach(mask);
         this.U = locate(gl, main, MAIN_UNIFORMS);
         gl.useProgram(main);
@@ -133,13 +140,15 @@ export class NebbiaGl {
             this.uFogB = gl.getUniformLocation(fog, 'uFogB');
             this.bld?.bindSamplers(fog);
         }
-        if (bldFill) this.B = locate(gl, bldFill, [...PALETTE_UNIFORMS, ...BLD_FILL_UNIFORMS]);
+        if (bldFill) this.B = locate(gl, bldFill, [...PALETTE_UNIFORMS, 'uDay', ...BLD_FILL_UNIFORMS]);
         if (flake) this.snow?.attach(flake, fogGlow.tex.unit, fogBlur.tex.unit, this.fogOK && !this.seeThrough);
+        if (firefly) this.fireflies?.attach(firefly, fogGlow.tex.unit, this.fogOK && !this.seeThrough);
         gl.useProgram(sprite);
         this.uView = gl.getUniformLocation(sprite, 'uView');
         gl.uniform1i(gl.getUniformLocation(sprite, 'uSprite'), this.sprite.unit);
         this.linked = true;
         if (this.palette) this.applyPalette(this.palette);
+        if (this.dayOn) this.applyDay();
         return true;
     }
 
@@ -176,6 +185,23 @@ export class NebbiaGl {
         }
         // 楼群的颜色跟着配色：缓存全部重画
         this.bld?.invalidate();
+    }
+
+    /** 白天（1）还是夜晚（0）的街景：楼群缓存里的立面颜色靠它。天色换由 setPalette 做，配色变了缓存本来就会重画。 */
+    setDay(day: number) {
+        if (this.dayOn === day) return;
+        this.dayOn = day;
+        if (this.linked) this.applyDay();
+    }
+
+    private applyDay() {
+        const { gl } = this;
+        const { main, fog, bldFill } = this.build.programs;
+        for (const [prog, L] of [[main, this.U], [fog, this.F], [bldFill, this.B]] as const) {
+            if (!prog) continue;
+            gl.useProgram(prog);
+            gl.uniform1f(L.uDay, this.dayOn);
+        }
     }
 
     /** W、H 是 CSS 像素（水珠纹理用这个分辨率），dpr 是画布的像素比。 */
@@ -234,7 +260,7 @@ export class NebbiaGl {
     private setScene(L: Locations, u: NebbiaUniforms) {
         const { gl } = this;
         gl.uniform2f(L.uRes, this.canvas.width, this.canvas.height);
-        gl.uniform1f(L.uTime, u.time); gl.uniform1f(L.uBus, u.bus); gl.uniform1f(L.uNeon, u.neon);
+        gl.uniform1f(L.uTime, u.time); gl.uniform1f(L.uBus, u.bus); gl.uniform1f(L.uNeon, u.neon); gl.uniform1f(L.uSnowNight, u.snowNight); gl.uniform1f(L.uDay, u.day); gl.uniform1f(L.uSnowLight, u.snowLight);
         gl.uniform2fv(L.uSceneShift, u.sceneShift);
         gl.uniform2fv(L.uSpotSrc, u.spotSrc); gl.uniform2fv(L.uSpotSrc2, u.spotSrc2); gl.uniform2fv(L.uSpotTgt, u.spotTgt);
         gl.uniform1f(L.uSpotR, u.spotR); gl.uniform1f(L.uSpotI, u.spotI);
@@ -245,6 +271,7 @@ export class NebbiaGl {
             gl.uniform1i(L.uJellyN, u.aqua.count); gl.uniform1f(L.uBubbles, u.aqua.bubbles);
             gl.uniform4fv(L.uSway, u.aqua.sway); gl.uniform4fv(L.uBurst, u.aqua.bursts); gl.uniform1i(L.uBurstN, u.aqua.burstCount);
             gl.uniform1f(L.uBeatRows, u.aqua.beatRows);
+            gl.uniform1f(L.uWeedIdle, u.aqua.weedIdle);
         }
     }
 
@@ -272,16 +299,16 @@ export class NebbiaGl {
             else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
             this.breathVersion = breath.version; this.breathW = c.width; this.breathH = c.height;
         }
-        this.renderDrops(this.drop, drops);
+        if (!u.directWrite) this.renderDrops(this.drop, drops);
         // 雾上水珠没变（凝露的冷凝水珠隔一阵才更新）时纹理留着上次的
-        if (fieldChanged || !this.fieldValid) {
+        if (!u.directWrite && (fieldChanged || !this.fieldValid)) {
             this.renderDrops(this.field, field);
             this.fieldValid = this.spriteReady;
         }
         gl.bindVertexArray(this.quadVao);
         // 楼群关着时不补画缓存；再打开时缓存发现位置对不上，自己整张重画。水族箱没有楼群（没有补画程序）
         const buildings = u.scenery & SCN_BUILDINGS && !this.seeThrough && bldFill && this.bld ? this.bld.update(u.time * u.bus, bldFill, this.B) : NO_BUILDINGS;
-        const noiseOn = this.noise.update(noise);
+        const noiseOn = !u.directWrite && this.noise.update(noise);
         if (fog && !this.seeThrough) {
             gl.useProgram(fog);
             this.setScene(this.F, u);
@@ -296,6 +323,7 @@ export class NebbiaGl {
         gl.uniform2fv(U.uGlassShift, u.glassShift);
         gl.uniform1i(U.uBreathOn, breath ? 1 : 0);
         gl.uniform1i(U.uNoiseOn, noiseOn ? 1 : 0);
+        gl.uniform1i(U.uDirectWrite, u.directWrite ? 1 : 0);
         gl.uniform3fv(U.uMistTint, this.mistTint);
         gl.viewport(0, 0, this.canvas.width, this.canvas.height);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -308,6 +336,11 @@ export class NebbiaGl {
     /** render 之后叠上雪花：count 片，shift 是这一帧的玻璃颠簸（uniform 里的 glassShift）。 */
     drawFlakes(data: Float32Array, count: number, shift: [number, number]) {
         this.snow?.draw(data, count, this.W, this.H, [-shift[0] * this.W, -shift[1] * this.H]);
+    }
+
+    /** render 之后叠上凝露玻璃上的萤虫：count 只（nebbiaFireflies.ts 排好的实例）。 */
+    drawFireflies(data: Float32Array, count: number) {
+        this.fireflies?.draw(data, count, this.W, this.H);
     }
 
     destroy() {

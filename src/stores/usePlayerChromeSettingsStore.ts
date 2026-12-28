@@ -48,6 +48,8 @@ const readStoredPlayerControlSlot = (
 
 export type PlayerChromeSettingsState = {
     hidePlayerProgressBar: boolean;
+    progressBarChorusMarker: boolean;
+    handleToggleProgressBarChorusMarker: (enable: boolean) => void;
     playerBottomBarOffset: number;
     playerControlSlotPrimary: PlayerControlSlotActionId;
     playerControlSlotSecondary: PlayerControlSlotActionId;
@@ -84,6 +86,12 @@ export type PlayerChromeSettingsState = {
 
 export const usePlayerChromeSettingsStore = create<PlayerChromeSettingsState>((set, get) => ({
     hidePlayerProgressBar: getStoredBoolean('hide_player_progress_bar', false),
+    progressBarChorusMarker: getStoredBoolean('progress_bar_chorus_marker', true),
+    handleToggleProgressBarChorusMarker: enable => {
+        if (get().progressBarChorusMarker === enable) return;
+        setStoredBoolean('progress_bar_chorus_marker', enable);
+        set({ progressBarChorusMarker: enable });
+    },
     playerBottomBarOffset: readStoredPlayerBottomBarOffset(),
     playerControlSlotPrimary: readStoredPlayerControlSlot(
         PLAYER_CONTROL_SLOT_PRIMARY_STORAGE_KEY,

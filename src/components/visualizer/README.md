@@ -141,11 +141,15 @@ Visualizer 消费已解析的 `LyricData` / `Line` / `Word`，不负责解析 `.
 - `src/utils/lyrics/graphemeTiming.ts`：逐 grapheme timing
 - `wordColoring.ts`：共享词高亮范围
 - `src/utils/fontStacks.ts`：DOM、Canvas、pretext 和光栅化路径统一字重/字体栈
-- `colorMix.ts`：主题色 alpha 与混合
+- `src/utils/colorMix.ts` 和 `src/utils/textMeasureCache.ts` 分别提供主题色混合及文本前缀测量。
 
 `Line.fullText` 用于整句布局，`Line.words` 是 timing 真源；两者不保证简单拼接完全相等。重复词、空格、CJK 和标点不要用字符串搜索重新猜时间范围。
 
 ## Mode-specific navigation
+
+### Tune
+
+`tune/entry.tsx` 注册「调谐」。`VisualizerTune.tsx` 负责播放时钟、换歌和字幕，`runtime.ts` 持有 Pixi 画布，`lyrics.ts` 规划横向歌词的位置。场景、角色、动作和随拍逻辑集中在 `tune/scene/`，位图字体放在 `tune/fonts/`。桌面顶部净空由 `harmonyLayout.ts` 的 `HarmonyTopContext` 传入，窗口缩放不写 React 状态。像素字体和授权文件随包提供。不能建立 WebGL 运行时时，仍会显示当前句文本。
 
 ### Still
 
@@ -233,6 +237,8 @@ Visualizer 消费已解析的 `LyricData` / `Line` / `Word`，不负责解析 `.
 - 歌词字号由光位的文字区决定，通用字号设置只影响底部字幕
 
 ### Nebbia
+
+桌面版支持雨夜、雪夜、水族箱及背景透出。`nebbiaSnowRide.ts` 控制雪夜的落雪和车身颠簸，分别读取本地人声包络和鼓点。字形沿用 AnimCJK 中线数据，缺字时回退到本地字体骨架。
 
 雾笺：下雨天公交车起雾的车窗上，手指一笔一笔写歌词，写过的地方透出窗外的雨夜街景，过一会儿重新起雾。原型在 `feat/fog-write-prototype` 分支的 `dev/prototypes/fog-write/`（独立 HTML，参数可调），这里是接入版。快速定位：
 

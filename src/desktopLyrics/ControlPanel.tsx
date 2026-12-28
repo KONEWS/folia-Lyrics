@@ -1,6 +1,6 @@
 import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 import { useMotionValueEvent, type MotionValue } from 'framer-motion';
-import { FolderPlus, FileUp, RefreshCw, Minus, Plus, RotateCcw } from 'lucide-react';
+import { FolderPlus, FilePenLine, ListMusic, FileUp, RefreshCw, Minus, Plus, RotateCcw } from 'lucide-react';
 import type { VisualizerMode } from '../types';
 import { EMPTY, send, type LibrarySummary, type Preferences, type Session, type OnlineState } from './bridge';
 import { clockPosition, timeLabel, type ManualClock } from './clock';
@@ -31,6 +31,7 @@ type Props = { mode: VisualizerMode; onMode: (mode: VisualizerMode) => void; ses
   library: LibrarySummary; online: OnlineState; scan: { active: boolean; text: string }; offset: number; onOffset: (value: number) => void;
   translated: boolean; onTranslated: (value: boolean) => void; immersiveProgress: boolean; onImmersiveProgress: (value: boolean) => void; manual: ManualClock; setManual: Dispatch<SetStateAction<ManualClock>>; audioStatus: string; onClose: () => void;
   navigation?: DesktopSettingsRequest; returnFocus?: HTMLElement | null; lyricSource?: string; onVisualSettings?: () => void;
+  onEditLyrics?: () => void; onEditFile?: () => void;
   canSegment?: boolean; onSegmentation?: () => void; searchNavigation?: DesktopSettingsSearchRequest; onSearchNavigate: (entry: DesktopSettingsSearchEntry) => void };
 export default function ControlPanel(p: Props) {
   const panelRef = useRef<HTMLElement>(null);
@@ -66,6 +67,9 @@ export default function ControlPanel(p: Props) {
       <span>{p.offset === 0 ? '时间无偏移' : `${p.offset > 0 ? '提前' : '延后'} ${Math.abs(p.offset).toFixed(1)} 秒`}</span>
       <button aria-label="歌词提前 0.2 秒" onClick={() => p.onOffset(p.offset + .2)}><Plus size={16}/></button><button aria-label="重置歌词偏移" onClick={() => p.onOffset(0)}><RotateCcw size={14}/></button></div>
       <label className="toggle"><span>显示译文</span><input type="checkbox" checked={p.translated} onChange={e => p.onTranslated(e.target.checked)}/></label>
+      <button type="button" className="wide-button" data-settings-target="fia-current" disabled={!p.onEditLyrics}
+        onClick={p.onEditLyrics} title={i18n.t('fia.hint', { lng: 'zh-CN' })}>
+        <ListMusic size={15}/>{i18n.t('fia.current', { lng: 'zh-CN' })}</button>
       {p.onSegmentation ? <button type="button" className="wide-button settings-segmentation-entry" data-settings-target="segmentation" disabled={!p.canSegment}
         title={i18n.t(`desktopVisual.${p.canSegment ? 'segmentation' : 'segmentationUnavailable'}`, { lng: 'zh-CN' })}
         onClick={p.onSegmentation}>{i18n.t('desktopVisual.segmentation', { lng: 'zh-CN' })}</button> : null}
@@ -99,6 +103,8 @@ export default function ControlPanel(p: Props) {
     <OnlineLyricsPanel session={p.session} preferences={p.preferences} online={p.online}/>
     <section className="local-lyrics-settings" data-settings-section="local" aria-label={text('settings.localLyricsTitle')}><div className="section-label">{text('settings.localLyricsTitle')}</div>
       <div className="action-row"><button data-settings-target="local-folders" disabled={p.scan.active} onClick={() => send('addFolder')}><FolderPlus size={15}/>添加音乐目录</button><button data-settings-target="local-import" onClick={() => send('import')}><FileUp size={15}/>导入歌词</button></div>
+      <button type="button" className="wide-button" data-settings-target="fia-external" onClick={p.onEditFile}>
+        <FilePenLine size={15}/>{i18n.t('fia.external', { lng: 'zh-CN' })}</button>
       <div className="library-summary"><span>{p.scan.active ? p.scan.text : `已索引 ${p.library.count} 个本地文件`}</span><button aria-label="重新扫描" disabled={p.scan.active || !p.library.folders.length} onClick={() => send('rescan')}><RefreshCw size={14}/></button></div>
       {p.library.folders.length ? <details data-settings-expand="local-folders"><summary>{p.library.folders.length} 个已添加目录</summary><ul>{p.library.folders.map(f => <li key={f}>{f}</li>)}</ul></details> : null}
       <details className="settings-help local-formats-help"><summary>{text('settings.localFormatsHelp')}</summary>

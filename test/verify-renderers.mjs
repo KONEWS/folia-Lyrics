@@ -1,4 +1,6 @@
 import { chromium } from 'playwright';
+import { verifyDesktopBackup } from './verify-desktop-backup.mjs';
+import { verifyDesktopFia } from './verify-desktop-fia.mjs';
 import { installDesktopBridgeMock } from './desktop-bridge-mock.mjs';
 import { createServer } from 'node:http';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
@@ -14,7 +16,7 @@ import { verifyTopbar } from './verify-topbar.mjs';
 import { verifyGlassUi } from './verify-glass-ui.mjs';
 import { installPlaybackInputProbe, verifyPlaybackInput } from './verify-playback-input.mjs';
 import { verifyLyricsChromeLayout } from './verify-lyrics-chrome-layout.mjs';
-import { desktopSelect, readDesktopOptions, selectDesktopOption } from './desktop-select.mjs';
+import { assertDynamicModes, desktopSelect, readDesktopOptions, selectDesktopOption } from './desktop-select.mjs';
 import { installDesktopParserProbe, verifyDesktopParserFormats } from './verify-desktop-parser-formats.mjs';
 import { verifySettingsRefresh } from './verify-settings-refresh.mjs';
 import { reproduceStyleMenu, verifyStyleMenu } from './verify-style-menu.mjs';
@@ -50,7 +52,9 @@ const server = createServer(async (req, res) => {
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const browser = await chromium.launch({ executablePath: process.env.FOLIA_CHROMIUM_PATH, headless: true,
-  args: ['--no-sandbox', '--disable-dev-shm-usage', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--disable-gpu-sandbox'] });
+  // Prefer actual desktop GPU behavior when requested. Keep the portable software path for headless CI.
+  args: process.env.FOLIA_NATIVE_GPU === '1' ? ['--no-proxy-server']
+    : ['--no-sandbox', '--disable-dev-shm-usage', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--disable-gpu-sandbox'] });
 const errors = [], results = [];
 let page;
 try {
@@ -62,6 +66,13 @@ try {
   page.on('pageerror', e => errors.push(String(e)));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   await installDesktopBridgeMock(page);
+  if (process.env.FOLIA_CHECKS_ONLY === 'fia') await page.addInitScript(() => {
+    localStorage.setItem('lyrics_font_weight', '700');
+    localStorage.setItem('subtitle_font_inherits_lyrics', 'false');
+    localStorage.setItem('subtitle_font_style', 'mono');
+    localStorage.setItem('subtitle_font_weight', '500');
+    localStorage.setItem('folia.desktop.settingsTransparency.v1', '25');
+  });
   if (process.env.FOLIA_CHECKS_ONLY === 'ux-polish-baseline') await page.addInitScript(() => localStorage.setItem('folia.desktop.mode.v1', 'classic'));
   await page.goto(process.env.FOLIA_TEST_URL || `http://127.0.0.1:${server.address().port}/desktop.html`, { waitUntil: 'networkidle' });
   await page.locator('.waiting-screen h1').waitFor();
@@ -82,7 +93,14 @@ try {
     window.__foliaEmit('lyrics', onlinePacket ? { ...onlinePacket, key: song.key } : { key: song.key, title: song.title, artist: song.artist, content: raw, source: '内嵌歌词 · Reborn.flac', cover: '', embedded: true });
   }, { song, raw, onlinePacket });
   await page.locator('.waiting-screen').waitFor({ state: 'detached' });
-  if (process.env.FOLIA_CHECKS_ONLY === 'offset') {
+  if (process.env.FOLIA_CHECKS_ONLY === 'backup') {
+    await verifyDesktopBackup(page, browser, song);
+    assert.equal(errors.length, 0, errors.join('\n'));
+  } else if (process.env.FOLIA_CHECKS_ONLY === 'fia') {
+    await verifyDesktopFia(page, song, output);
+    assert.equal(errors.length, 0, errors.join('\n'));
+    console.log('PASS desktop FIA editing, timing, player controls, save, track changes and isolated files');
+  } else if (process.env.FOLIA_CHECKS_ONLY === 'offset') {
     const report = await verifyDesktopOffsets(page, song, output);
     await writeFile(`${output}/desktop-offset-results.json`, JSON.stringify({ ...report, appearanceChecks, errors }, null, 2));
     assert.equal(errors.length, 0, errors.join('\n'));
@@ -221,16 +239,23 @@ try {
   const modes = choices.filter(choice => choice.value !== '__random__');
   const modeCount = modes.length;
   assert(modeCount > 0, 'registry must expose dynamic modes');
-  assert.equal(modeCount, 16, 'the desktop exposes all 16 dynamic modes');
+  assertDynamicModes(modes);
   assert.equal(modes.filter(mode => mode.value === 'still').length, 0);
   assert.equal(modes.filter(mode => mode.label === '绘光').length, 1);
   assert.equal(modes.filter(mode => mode.value === 'hanabi' && mode.label === '花火').length, 1);
+  assert.equal(modes.filter(mode => mode.value === 'metaphor' && mode.label === '隐喻').length, 1);
+  assert.equal(modes.filter(mode => mode.value === 'tune' && mode.label === '调谐').length, 1);
+  assert.equal(modes.filter(mode => mode.value === 'miro' && mode.label === '米偌').length, 1);
   const clockMode = () => selectDesktopOption(page, '歌词样式', { label: '流光' });
   for (let i = 0; i < modeCount; i++) {
     if (singleMode !== undefined && i !== Number(singleMode)) continue;
     const { label, value } = modes[i];
     await selectDesktopOption(page, '歌词样式', { value });
     await page.waitForTimeout(1200);
+    if (value === 'tune') {
+      await page.locator('.desktop-stage [data-visualizer-style="tune"] canvas').first().waitFor();
+      await page.waitForFunction(() => !document.querySelector('.desktop-stage [data-visualizer-style][inert]'));
+    }
     assert.equal(await selector.getAttribute('data-value'), value);
     assert.equal(await page.evaluate(() => localStorage.getItem('folia.desktop.mode.v1')), value);
     assert.equal(await page.getByText('这个动效暂时无法显示', { exact: false }).count(), 0);
@@ -239,6 +264,28 @@ try {
       assert.match(await page.locator('.clock-readout').innerText(), /^0:36/);
     }
     await page.screenshot({ path: `${output}/mode-${String(i + 1).padStart(2, '0')}.png`, timeout: 90000 });
+    if (value === 'tune' && process.env.FOLIA_CHECKS_ONLY === 'renderers') {
+      const size = page.viewportSize();
+      const canvas = page.locator('.desktop-stage [data-visualizer-style="tune"] canvas').first();
+      for (const [width, height] of [[680, 450], [500, 360]]) {
+        await page.setViewportSize({ width, height });
+        await page.waitForFunction(() => {
+          const c = document.querySelector('.desktop-stage [data-visualizer-style="tune"] canvas');
+          return c && c.width === innerWidth && c.height === innerHeight;
+        });
+        assert(await canvas.isVisible());
+        await page.screenshot({ path: output + '/tune-' + width + '.png' });
+      }
+      await page.setViewportSize(size);
+      await page.getByRole('button', { name: '沉浸显示' }).click();
+      await page.mouse.move(size.width / 2, size.height / 2);
+      await page.locator('.desktop-lyrics.immersive:not(.top-controls-revealed)').waitFor();
+      await page.locator('.desktop-topbar').waitFor({ state: 'hidden' });
+      await page.screenshot({ path: output + '/tune-immersive.png' });
+      await page.mouse.move(size.width - 50, 60);
+      await page.getByRole('button', { name: '显示控制栏' }).click();
+      await page.locator('.desktop-lyrics:not(.immersive)').waitFor();
+    }
     results.push({ mode: label, mounted: true, consoleErrors: 0 });
     console.log('PASS', label);
   }
@@ -363,7 +410,7 @@ try {
         recentCommands: window.__foliaCommands?.slice(-15) };
     });
     await writeFile(`${output}/failure-state.json`, JSON.stringify(diagnostic, null, 2));
-    await page.screenshot({ path: `${output}/failure.png`, timeout: 10000 });
+    await page.screenshot({ path: `${output}/failure.png`, timeout: 90_000 });
     console.error('FAIL desktop state', JSON.stringify(diagnostic));
   } catch (diagnosticError) { console.error('Failure diagnostics unavailable:', String(diagnosticError)); }
   throw error;

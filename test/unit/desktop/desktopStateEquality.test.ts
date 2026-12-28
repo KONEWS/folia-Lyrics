@@ -4,7 +4,7 @@ import { mergeDesktopPreferences, reuseMediaSources, sameLyricContent, sameLyric
 
 // test/unit/desktop/desktopStateEquality.test.ts — repeated host packets must retain identities without hiding real changes.
 const session: Session = { ...EMPTY, key: 'song', sessionId: 'session', title: 'Title', artist: 'Artist', duration: 180,
-  sources: [{ id: 'pepper', label: '椒盐音乐' }], controls: { play: true, pause: true, toggle: true, previous: true, next: true } };
+  sources: [{ id: 'pepper', label: '椒盐音乐' }], controls: { play: true, pause: true, toggle: true, previous: true, next: true, seek: true } };
 const packet: LyricPacket = { key: 'song', title: 'Title', artist: 'Artist', source: 'local', cover: '', embedded: false,
   format: 'lrc', content: '[00:01.00]歌词', translation: '[00:01.00]translation' };
 
@@ -28,7 +28,7 @@ describe('desktop packet identities', () => {
     });
   it('preserves controls appearing, disappearing or losing any operation and sources being renamed/reordered', () => {
     expect(sameSessionPresentation(session, { ...session, controls: null })).toBe(false);
-    for (const action of ['play', 'pause', 'toggle', 'previous', 'next'] as const) {
+    for (const action of ['play', 'pause', 'toggle', 'previous', 'next', 'seek'] as const) {
       expect(sameSessionPresentation(session, { ...session, controls: { ...session.controls!, [action]: false } })).toBe(false);
     }
     expect(sameSessionPresentation(session, { ...session, sources: [{ id: 'pepper', label: 'New' }] })).toBe(false);

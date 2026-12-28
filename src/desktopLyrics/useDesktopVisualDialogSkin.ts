@@ -47,9 +47,14 @@ export function useDesktopVisualDialogSkin(panel: RefObject<HTMLElement | null>,
     const decorate = (node: Element) => {
       const windows = node.matches('[data-folia-keyboard-window]') ? [node] : Array.from(node.querySelectorAll('[data-folia-keyboard-window]'));
       windows.forEach(window => {
+        if (window.closest('.desktop-lyrics')) return;
+        // Kit sheets already own their focus, labels and controls. Only share the desktop material.
+        if (window.hasAttribute('data-folia-sheet')) {
+          addSkin(window, 'desktop-visual-sheet');
+          observer.observe(window, { childList: true, subtree: true });
+          return;
+        }
         addSkin(window, 'desktop-visual-asset-dialog');
-        // Keep Sheet identity through its exit, when its active data attributes are removed.
-        if (window.hasAttribute('data-folia-sheet')) addSkin(window, 'desktop-visual-sheet');
         // A shared Sheet places a non-interactive scrim before its semantic dialog.
         const dialog = window.querySelector(':scope > [role="dialog"]') ?? window.firstElementChild;
         if (!(dialog instanceof HTMLElement)) return;
@@ -63,7 +68,7 @@ export function useDesktopVisualDialogSkin(panel: RefObject<HTMLElement | null>,
       // Asset import menus stay inside their dialog and use the same skin as desktop selects.
       const menus = node.matches('[role="menu"]') ? [node] : Array.from(node.querySelectorAll('[role="menu"]'));
       menus.forEach(menu => {
-        if (menu.closest('.desktop-visual-asset-dialog')) addSkin(menu, 'desktop-glass-menu');
+        if (menu.closest('.desktop-visual-asset-dialog,.desktop-visual-sheet')) addSkin(menu, 'desktop-glass-menu');
       });
     };
     Array.from(body.children).forEach(decorate);

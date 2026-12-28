@@ -15,7 +15,8 @@ import {
     readTemperaImageArchiveFile,
     TemperaArchiveTooLargeError,
 } from '../../../services/temperaImageArchive';
-import { createSafeObjectUrl } from '../../../utils/blobGuards';
+import { saveBackupFile } from '../../../desktopLyrics/backupFile';
+import { useVisualizerSettingsStore } from '../../../stores/useVisualizerSettingsStore';
 import { setStatusMessage } from '../../../stores/useStatusMessageStore';
 import { formatLocalDateStamp, sanitizeDownloadFileName } from '../../../utils/downloadFileName';
 import TemperaImageLayerDialog, {
@@ -101,6 +102,12 @@ const TemperaImageLayerControls: React.FC<TemperaImageLayerControlsProps> = ({
     const [removedIds, setRemovedIds] = useState<string[]>([]);
     const [busy, setBusy] = useState<TemperaPoolBusyAction>('idle');
     const activeWriteAbortRef = useRef<AbortController | null>(null);
+    const isMountedRef = useRef(true);
+    const beforeImport = useRef<{
+        draft: TemperaImageLayerCommit;
+        removedIds: string[];
+        staged: Set<string>;
+    } | null>(null);
 
     const previewImages = isDialogOpen ? draft.layerImages : images;
     const thumbnails = useTemperaLayerImageThumbnails(previewImages);
@@ -111,18 +118,47 @@ const TemperaImageLayerControls: React.FC<TemperaImageLayerControlsProps> = ({
         setDialogOpen(true);
     }, [depth, frequency, images]);
 
+    // IndexedDB can accept a whole ZIP while localStorage refuses the final placement list.
+    // Revert to the pre-import draft and remove only fresh records that were never committed.
+    const rollbackImport = useCallback(() => {
+        const previous = beforeImport.current;
+        if (!previous) return;
+        beforeImport.current = null;
+        const live = new Set(useVisualizerSettingsStore.getState().temperaTuning.layerImages.map(image => image.id));
+        void Promise.all([...previous.staged].filter(id => !live.has(id)).map(clearTemperaLayerImage))
+            .catch(error => console.error('[Tempera] Could not discard staged images', error));
+        if (isMountedRef.current) {
+            setDraft(previous.draft);
+            setRemovedIds(previous.removedIds);
+        }
+    }, []);
+
     const commit = useCallback(() => {
         // The dialog blocks its own close paths, but an outer unmount goes through none of them.
         // Its cleanup aborts the write and leaves the live tuning untouched.
-        if (isTemperaPoolWriteLocked(busy)) return;
-        setDialogOpen(false);
-        void Promise.all(removedIds.map(id => clearTemperaLayerImage(id).catch(() => undefined)));
-        setRemovedIds([]);
+        if (isTemperaPoolWriteLocked(busy)) {
+            if (!isMountedRef.current) rollbackImport();
+            return;
+        }
         const changed = draft.layerImageDepth !== depth
             || draft.layerImageFrequency !== frequency
             || !sameImages(draft.layerImages, images);
-        if (changed) onCommit(draft);
-    }, [busy, depth, draft, frequency, images, onCommit, removedIds]);
+        try {
+            if (changed) onCommit(draft);
+            const live = useVisualizerSettingsStore.getState().temperaTuning.layerImages;
+            if (changed && !sameImages(live, draft.layerImages)) throw new Error('Image placements were not committed');
+            // Do not discard a single previous blob until the new placements have been saved.
+            beforeImport.current = null;
+            const retained = new Set(live.map(image => image.id));
+            void Promise.all(removedIds.filter(id => !retained.has(id)).map(clearTemperaLayerImage));
+            setRemovedIds([]);
+            setDialogOpen(false);
+        } catch (error) {
+            rollbackImport();
+            console.error('[Tempera] Could not commit image placements', error);
+            setStatusMessage({ type: 'error', text: t('options.temperaPoolSaveFailed') });
+        }
+    }, [busy, depth, draft, frequency, images, onCommit, removedIds, rollbackImport, t]);
 
     // Closing the whole playground while the dialog is open must not strand an upload the user
     // already made in IndexedDB with nothing in the tuning pointing at it. Unmount only - keying
@@ -134,7 +170,6 @@ const TemperaImageLayerControls: React.FC<TemperaImageLayerControlsProps> = ({
     // An outer settings close can unmount this component without going through ThemedDialog. Abort
     // first so an in-flight write rolls back its newly stored blobs; the locked commit then leaves
     // the unchanged live tuning alone.
-    const isMountedRef = useRef(true);
     useEffect(() => {
         // StrictMode replays setup after its development-only cleanup, so restore the live marker.
         isMountedRef.current = true;
@@ -219,6 +254,7 @@ const TemperaImageLayerControls: React.FC<TemperaImageLayerControlsProps> = ({
                 await Promise.all(saved.map(image => clearTemperaLayerImage(image.id).catch(() => undefined)));
                 return;
             }
+            for (const image of saved) beforeImport.current?.staged.add(image.id);
             setDraft(current => ({
                 ...current,
                 layerImages: [
@@ -280,35 +316,20 @@ const TemperaImageLayerControls: React.FC<TemperaImageLayerControlsProps> = ({
         setBusy('exporting');
         try {
             const archive = await createTemperaImageArchive({ layerImages: draft.layerImages });
-            if (archive.exported === 0) throw new Error('Tempera pool export held no image');
-            const url = createSafeObjectUrl(archive.blob);
-            if (!url) throw new TypeError('Tempera pool export must produce a Blob');
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = `${sanitizeDownloadFileName(
+            const name = sanitizeDownloadFileName(
                 // Falls back to the shipped Chinese name: the key is new and a stale locale
                 // file would otherwise name the file after the raw key.
                 t('options.temperaExportBaseName') || '凝彩参数-画布图片备份',
-            )}-${formatLocalDateStamp()}.zip`;
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-            window.setTimeout(() => URL.revokeObjectURL(url), 0);
-
-            // A picture whose file has gone missing is left out of the zip, so the count the
-            // pool shows and the one the backup holds can differ; say so instead of letting the
-            // user discover it on a restore.
-            const notes = [t('options.temperaPoolExported', {
-                defaultValue: '已导出 {{count}} 张图片',
-                count: archive.exported,
-            })];
-            if (archive.skipped > 0) {
-                notes.push(t('options.temperaPoolExportSkipped', {
-                    defaultValue: '{{count}} 张的原文件已丢失，未写入备份',
-                    count: archive.skipped,
-                }));
+            );
+            const result = await saveBackupFile('zip', archive.blob, `${name}-${formatLocalDateStamp()}.zip`);
+            if (result === 'cancelled') return;
+            if (result === 'requested') {
+                setStatusMessage({ type: 'info', text: t('desktopVisual.downloadRequested') });
+                return;
             }
-            setStatusMessage({ type: 'success', text: notes.join(' · ') });
+
+            // Do not report a partial backup as a successful save.
+            setStatusMessage({ type: 'success', text: t('options.temperaPoolExported', { count: archive.exported }) });
         } catch (error) {
             console.error('[Tempera] canvas image pool export failed:', error);
             setStatusMessage({ type: 'error', text: t('options.temperaPoolExportFailed') || '导出失败' });
@@ -326,7 +347,7 @@ const TemperaImageLayerControls: React.FC<TemperaImageLayerControlsProps> = ({
         // before reading or writing the selected archive.
         if (mode === 'replace' && draft.layerImages.length > 0
             && !window.confirm(t('options.temperaImportConfirmReplace', {
-                defaultValue: '替换导入会先清空当前 {{count}} 张图片，确定继续？',
+                defaultValue: '保存后将替换当前 {{count}} 张图片，确定继续？',
                 count: draft.layerImages.length,
             }))) {
             return;
@@ -372,6 +393,8 @@ const TemperaImageLayerControls: React.FC<TemperaImageLayerControlsProps> = ({
                 return;
             }
 
+            const previous = beforeImport.current ??= { draft, removedIds, staged: new Set<string>() };
+            for (const image of result.layerImages) previous.staged.add(image.id);
             if (mode === 'replace') {
                 // Old files stay intact until the new draft is committed. This makes replacing
                 // transactional across the React boundary too: an outer unmount can abandon the
@@ -415,7 +438,7 @@ const TemperaImageLayerControls: React.FC<TemperaImageLayerControlsProps> = ({
             if (activeWriteAbortRef.current === abortController) activeWriteAbortRef.current = null;
             if (isMountedRef.current) setBusy('idle');
         }
-    }, [busy, draft.layerImages, reportPoolResult, t]);
+    }, [busy, draft, removedIds, reportPoolResult, t]);
 
     return (
         <>

@@ -10,6 +10,7 @@ internal sealed record LyricCandidate(string Provider, string Id, string Title, 
     string Quality, bool Available = true, int Score = 0, bool AutoEligible = false)
 {
     public string Key => Provider + ":" + Id;
+    [JsonIgnore] internal double Similarity { get; init; }
     [JsonIgnore] public string AccessKey { get; init; } = "";
     [JsonIgnore] public string InlineContent { get; init; } = "";
 }

@@ -4,6 +4,7 @@
 .audio-progress use{fill:none;stroke:currentColor;stroke-width:3.8;stroke-linecap:round}
 .spectrum-remaining{opacity:.15}.spectrum-played{opacity:.4}
 .audio-progress line{stroke:currentColor;stroke-width:.8;vector-effect:non-scaling-stroke}.progress-track{opacity:.15}.progress-played{opacity:.75}
+.audio-progress .progress-chorus{stroke-width:2;stroke-linecap:round}
 .unknown-progress .progress-played{opacity:0}.immersive .audio-progress{opacity:.25}
 .high-contrast .audio-progress{color:CanvasText;opacity:1}
 @media(max-width:850px){.audio-progress{height:14px;inset:auto 8px 0}}

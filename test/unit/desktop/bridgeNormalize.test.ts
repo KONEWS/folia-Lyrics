@@ -11,6 +11,18 @@ const session = {
 };
 
 describe('normalizeMessage', () => {
+  it('checks the request identity, file payload and status on FIA dialog replies', () => {
+    const opened = { requestId: 'file', status: 'opened', content: '{}', name: 'test.fia' };
+    const packet = (data: unknown) => ({ type: 'fiaFile', data });
+    for (const data of [opened, { requestId: 'a', status: 'cancelled' }, { requestId: 'b', status: 'changed' }]) {
+      expect(normalizeMessage(packet(data))).toEqual(packet(data));
+    }
+    for (const invalid of [{ requestId: '' }, { requestId: 'x'.repeat(81) }, { status: 'unknown' },
+      { content: null }, { name: 42 }, { content: 'x'.repeat(8_000_001) }]) {
+      expect(normalizeMessage(packet({ ...opened, ...invalid }))).toBeNull();
+    }
+  });
+
   it('passes a well-formed session through unchanged', () => {
     expect(normalizeMessage({ type: 'session', data: session })).toEqual({ type: 'session', data: session });
   });

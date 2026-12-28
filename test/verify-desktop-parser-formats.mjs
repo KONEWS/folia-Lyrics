@@ -39,7 +39,14 @@ export async function installDesktopParserProbe(page) {
       while (stack.length) {
         const node = stack.pop(); if (!node) continue;
         const props = node.memoizedProps;
-        if (!props?.mode && Array.isArray(props?.lines) && props.currentTime && props.theme && props[`${mode}Tuning`]) return props;
+        // Some styles spread tuning fields directly. Match the active stage layer, excluding studio previews and exits.
+        if (!props?.mode && Array.isArray(props?.lines) && props.currentTime && props.theme) {
+          for (let parent = node.return; parent; parent = parent.return) {
+            if (parent.type !== 'div' || parent.memoizedProps?.['data-visualizer-style'] !== mode) continue;
+            if (parent.stateNode?.matches('.desktop-lyrics > .desktop-stage [data-visualizer-style]:not([inert])')) return props;
+            break;
+          }
+        }
         if (node.sibling) stack.push(node.sibling); if (node.child) stack.push(node.child);
       }
       return null;
@@ -85,7 +92,7 @@ export async function verifyDesktopParserFormats(page, song, output) {
     prefs: sessionStorage.getItem('folia.test.mockPreferences') }));
   const packet = (format, content, translation = '') => ({ key: `format-${format}`, title: `格式 ${format}`, artist: '原版解析器',
     content, translation, cover: '', source: `parser-${format}`, embedded: false, format });
-  const ttml = '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word"><body><div><p begin="00:01.000" end="00:05.000" itunes:key="L1"><span begin="00:01.000" end="00:02.000">词</span><span begin="00:02.000" end="00:05.000">时</span><span ttm:role="x-bg" begin="00:02.000" end="00:03.000"><span begin="00:02.000" end="00:03.000">和声</span><span ttm:role="x-translation" xml:lang="zh-CN">和声原版译文</span></span><span ttm:role="x-translation" xml:lang="zh-CN">TTML原版译文</span></p></div></body></tt>';
+  const ttml = '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word"><body><div itunes:songPart="Chorus"><p begin="00:01.000" end="00:05.000" itunes:key="L1"><span begin="00:01.000" end="00:02.000">词</span><span begin="00:02.000" end="00:05.000">时</span><span ttm:role="x-bg" begin="00:02.000" end="00:03.000"><span begin="00:02.000" end="00:03.000">和声</span><span ttm:role="x-translation" xml:lang="zh-CN">和声原版译文</span></span><span ttm:role="x-translation" xml:lang="zh-CN">TTML原版译文</span></p></div></body></tt>';
   const krcLanguage = Buffer.from(JSON.stringify({ content: [{ lyricContent: [['KRC原版译文']], type: 1 }] })).toString('base64');
   const fia = JSON.stringify({ format: 'folia-lyricdata', version: 1, exportedAt: '2026-10-02T00:00:00.000Z', song: {},
     lyrics: { isWordByWord: true, lines: [{ startTime: 1, endTime: 5, fullText: '词时', translation: 'FIA原版译文', wordSegments: ['词', '时'],
@@ -115,12 +122,13 @@ export async function verifyDesktopParserFormats(page, song, output) {
       activeFormat = fixture.translated;
       const before = await page.evaluate(() => window.__foliaParserProbe.requests.length);
       await page.evaluate(({ song, packet }) => {
-        window.__foliaEmit('session', { ...song, key: packet.key, title: packet.title, position: 2.5, playing: false });
+        window.__foliaEmit('session', { ...song, key: packet.key, title: packet.title, position: 2.5, duration: 50, playing: false });
         window.__foliaEmit('lyrics', packet);
       }, { song, packet: fixture.packet });
       await page.waitForFunction(text => document.querySelector('[data-font-debug-target="visualizer-translation"]')?.textContent === text,
         fixture.translated, { timeout: 60000 });
       assert.equal(await subtitle.innerText(), fixture.translated);
+      if (fixture.worker !== 'ttml') assert.equal(await page.locator('.progress-chorus').count(), 0, 'no stale chorus on another track');
       assert.equal(await page.getByText('这个动效暂时无法显示', { exact: false }).count(), 0);
       const sample = await page.evaluate(before => {
         const probe = window.__foliaParserProbe, requests = probe.requests.slice(before);
@@ -140,8 +148,39 @@ export async function verifyDesktopParserFormats(page, song, output) {
             [{ text: '词', start: 1, end: 2 }, { text: '时', start: 2, end: 5 }], `${fixture.translated}: exact word timeline survives Worker transfer`);
         }
         if (fixture.worker === 'ttml') {
+          assert.equal(line.chorusOrigin, 'source');
+          const marker = page.locator('.audio-progress .progress-chorus');
+          // A vertical SVG line has a zero-width layout box even with a visible stroke.
+          await marker.waitFor({ state: 'attached' });
+          assert(await marker.evaluate(node => node.getBoundingClientRect().height > 0 && getComputedStyle(node).stroke !== 'none'));
+          assert.equal(Number(await marker.getAttribute('x1')), 20, 'TTML chorus starts at 1 s of 50 s');
+          await page.getByRole('button', { name: '打开歌词设置' }).click();
+          await page.getByRole('button', { name: '歌词提前 0.2 秒' }).click();
+          await page.waitForFunction(() => Number(document.querySelector('.progress-chorus')?.getAttribute('x1')) === 16);
+          await page.getByRole('button', { name: '重置歌词偏移' }).click();
+          await page.locator('.desktop-topbar [data-settings-trigger]').click();
           assert.equal(line.backgroundVocal?.text, '和声');
           assert.equal(line.backgroundVocal?.translation, '和声原版译文', 'TTML harmony survives original Worker conversion');
+          const size = page.viewportSize();
+          const setFullscreen = fullscreen => page.evaluate(fullscreen =>
+            window.__foliaEmit('windowState', { fullscreen, maximized: false, clickThrough: false }), fullscreen);
+          try {
+            await page.setViewportSize({ width: 500, height: 360 });
+            await page.locator('.desktop-stage').getByText('和声原版译文', { exact: true }).waitFor();
+            for (const fullscreen of [false, true, false]) {
+              await setFullscreen(fullscreen);
+              await page.waitForFunction(fullscreen => {
+                const root = document.querySelector('.desktop-lyrics');
+                const bar = root.querySelector('.desktop-topbar-shell').getBoundingClientRect();
+                const harmony = root.querySelector('.desktop-stage [data-visualizer-harmony]');
+                return root.classList.contains('native-fullscreen') === fullscreen && harmony
+                  && Math.abs(harmony.getBoundingClientRect().top - bar.bottom - 8) < 1;
+              }, fullscreen, { timeout: 8000 });
+            }
+            checks.push('TTML harmony follows the two-row toolbar into and out of fullscreen at a fixed viewport size');
+          } finally {
+            await setFullscreen(false); await page.setViewportSize(size);
+          }
         }
       } else {
         assert.equal(sample.requests.length, 0, `${fixture.translated}: direct original parser/document path avoids Worker startup`);
@@ -180,11 +219,13 @@ export async function verifyDesktopParserFormats(page, song, output) {
     return checks;
   } catch (error) {
     const state = await page.evaluate(() => ({ probe: window.__foliaParserProbe,
+      toolbarBottom: document.querySelector('.desktop-topbar-shell')?.getBoundingClientRect().bottom,
+      harmonyTop: document.querySelector('.desktop-stage [data-visualizer-harmony]')?.getBoundingClientRect().top,
       caption: document.querySelector('.track-caption')?.textContent, clock: document.querySelector('.clock-readout')?.textContent,
       subtitle: document.querySelector('[data-font-debug-target="visualizer-translation"]')?.textContent,
       stage: document.querySelector('.desktop-stage')?.textContent, notice: document.querySelector('.desktop-notice')?.textContent }));
     await writeFile(`${output}/parser-format-failure.json`, JSON.stringify({ activeFormat, checks, samples, state }, null, 2));
-    console.error(`FAIL parser ${activeFormat}`, JSON.stringify(state));
+    console.error(`FAIL parser ${activeFormat}`, { ...state, probe: state.probe?.requests?.map(request => request.format) });
     throw error;
   } finally {
     await page.evaluate(saved => {

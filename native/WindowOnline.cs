@@ -214,21 +214,23 @@ internal sealed partial class MainWindow
         }
     }
     // Import and cache invalidation share one revision so late failures cannot overwrite a newer song's status.
-    private async Task ImportLyrics(string path)
+    private async Task<bool> ImportLyrics(string path)
     {
         var target = song; var work = StartWork(); automaticLookup = false;
-        bool IsCurrentImport() => !IsDisposed && !work.Token.IsCancellationRequested && work.Revision == lyricRevision && song?.Key == target?.Key;
+        bool IsCurrentImport() => !IsDisposed && !work.Token.IsCancellationRequested && work.Revision == lyricRevision
+            && (song?.Key ?? "") == (target?.Key ?? "") && (song?.SessionId ?? "") == (target?.SessionId ?? "");
         try
         {
             var imported = await Task.Run(() => library.Import(path, target));
             var changedSong = imported.Saved ? "歌词已保存，播放器已切歌，未覆盖当前歌曲。" : "歌词已读取但未保存，播放器已切歌，未覆盖当前歌曲；请重新导入。";
-            if (!IsCurrentImport()) { Send("notice", new { text = changedSong, target = new { id = "local-import" } }); return; }
+            if (!IsCurrentImport()) { Send("notice", new { text = changedSong, target = new { id = "local-import" } }); return false; }
             if (target is not null) sessionOnlineChoices.Clear(target);
             if (imported.Saved && target is not null) await onlineCache.ForgetAsync(target);
-            if (!IsCurrentImport()) { Send("notice", new { text = changedSong, target = new { id = "local-import" } }); return; }
+            if (!IsCurrentImport()) { Send("notice", new { text = changedSong, target = new { id = "local-import" } }); return false; }
             OnlineStatus(new(song?.Key ?? "", false, "已使用导入的本地歌词", [], [], Phase: "ready"));
             ApplyLyrics(imported.Lyrics); Send("library", library.Summary());
             if (!imported.Saved) Send("notice", new { text = "本次导入有效，但未保存，重启后绑定可能丢失。", target = new { id = "local-import" } });
+            return true;
         }
         catch (Exception e)
         {

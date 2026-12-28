@@ -38,12 +38,18 @@ try {
     sources: [{ id: 'inspection-session', label: '测试播放器' }] };
   const displayPacket = { key: song.key, title: song.title, artist: song.artist, cover: '', source: '显示验证', embedded: false,
     format: 'lrc', content: '[00:01.000]当前显示歌词\n[00:09.000]检测候选不会改写画面\n[00:30.000]下一句' };
+  // The parser can commit lyrics a frame before the paused renderer adopts the host clock.
+  const waitForDisplay = (firstLine, position) => page.waitForFunction(({ firstLine, position }) => {
+    const props = window.__foliaReadVisualizerProps?.();
+    return props?.lines[0]?.fullText === firstLine && props.currentTime.get() === position;
+  }, { firstLine, position });
   await emitVisual(page, 'session', song); await emitVisual(page, 'lyrics', displayPacket);
-  await page.waitForFunction(() => window.__foliaReadVisualizerProps?.()?.lines[0]?.fullText === '当前显示歌词');
+  await waitForDisplay('当前显示歌词', song.position);
   const read = async () => ({ visual: await readVisual(page), ...await page.evaluate(() => ({
     storage: Object.fromEntries(Object.entries(localStorage).sort(([a], [b]) => a.localeCompare(b))), preferences: window.__foliaMockPreferences(),
   })) });
   const baseline = await read(); assert(baseline.visual.lines.length > 0); assert.equal(baseline.visual.mode, 'classic');
+  assert.equal(baseline.visual.clock, song.position);
   const base = { key: 'candidate-song', title: '候选歌曲', artist: '候选歌手', source: 'QQ 音乐', cover: '', embedded: false };
   const replies = requestId => page.evaluate(requestId => window.__foliaCommands.filter(command => command.type === 'lyricInspection' && command.value.requestId === requestId), requestId);
   const inspect = async (name, packet, quality) => {
@@ -75,20 +81,21 @@ try {
   assert.equal(await page.evaluate(() => window.__foliaCommands.filter(command => command.type === 'lyricInspection').length), malformedBefore);
   assert.deepEqual(await read(), baseline); checks.push('malformed-envelopes-ignored');
   // Swap the genuine session after the inspection enters the Worker, before that Worker can return.
-  const nextSong = { ...song, key: 'display-new', title: '切歌后的新歌曲', position: 10 };
+  // A different paused position exposes stale clocks even if the new lyrics have already mounted.
+  const nextSong = { ...song, key: 'display-new', title: '切歌后的新歌曲', position: 21 };
   const nextPacket = { ...displayPacket, key: nextSong.key, title: nextSong.title, content: '[00:01.000]新歌曲显示\n[00:09.000]保留新的歌词画面\n[00:30.000]下一句' };
   const marker = '迟到检测标记';
   const lateBefore = await page.evaluate(() => window.__foliaParserProbe.requests.length);
   await page.evaluate(swap => { window.__foliaParserSwapAfterPost = swap; }, { marker, song: nextSong, packet: nextPacket });
   await emitVisual(page, 'inspectLyrics', { requestId: 'late-original-request', packet: { ...base, key: 'old-candidate-song', format: 'yrc',
     content: `[1000,2000](1000,1000,0)${marker}(2000,1000,0)词` } });
-  await page.waitForFunction(() => window.__foliaReadVisualizerProps?.()?.lines[0]?.fullText === '新歌曲显示');
+  await waitForDisplay('新歌曲显示', nextSong.position);
   await page.waitForFunction(() => window.__foliaCommands.some(command => command.type === 'lyricInspection' && command.value.requestId === 'late-original-request'));
   await visualFrame(page);
   const lateReplies = await replies('late-original-request');
   for (const reply of lateReplies) assert.deepEqual(reply.value, { requestId: 'late-original-request', key: 'old-candidate-song', usable: true, wordTimed: true });
   const afterLate = await read(); assert.equal(afterLate.visual.lines[0].fullText, '新歌曲显示');
-  assert.equal(afterLate.visual.clock, 10); assert.equal(afterLate.visual.mode, 'classic');
+  assert.equal(afterLate.visual.clock, nextSong.position); assert.equal(afterLate.visual.mode, 'classic');
   assert.deepEqual(afterLate.storage, baseline.storage); assert.deepEqual(afterLate.preferences, baseline.preferences);
   if (lateReplies.length !== 1) failures.push({ name: 'late-original-request', error: `Expected exactly one late reply, received ${lateReplies.length}.` });
   else checks.push('late-worker-reply-retains-original-key-and-request-without-changing-new-display');

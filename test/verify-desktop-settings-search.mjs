@@ -22,7 +22,8 @@ try {
   const origin = new URL(url).origin;
   browser = await chromium.launch({ executablePath: process.env.FOLIA_CHROMIUM_PATH, headless: true, args: ['--no-proxy-server'] });
   page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
-  page.setDefaultTimeout(8000);
+  const assertionTimeout = 8000;
+  page.setDefaultTimeout(assertionTimeout);
   page.on('pageerror', error => errors.push(String(error)));
   await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
   await page.addInitScript(() => {
@@ -44,8 +45,8 @@ try {
   });
   await installDesktopBridgeMock(page); await installDesktopParserProbe(page);
   // The 8s default above is for in-page assertions; the first dev-server page load gets its own longer budget.
-  await page.goto(url, { waitUntil: 'networkidle', timeout: 60000 });
-  await page.waitForFunction(() => window.__foliaReadyAt !== null);
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.waitForFunction(() => window.__foliaReadyAt !== null, null, { timeout: 60000 });
   const song = { key: 'test', title: '搜索验证歌曲', artist: '测试歌手', cover: '', source: '测试播放器', sessionId: 'search-session',
     position: 10, duration: 180, rate: 1, playing: false, hasTimeline: true, sources: [{ id: 'search-session', label: '测试播放器' }] };
   await emitVisual(page, 'session', song);
@@ -83,21 +84,37 @@ try {
   const open = async () => {
     if (!await search().count()) {
       const studio = page.locator('[data-desktop-visual-studio]');
-      if (await studio.count()) await studio.getByRole('button', { name: '搜索全部设置', exact: true }).click();
-      else await page.locator('[data-settings-trigger]').click();
+      if (!await studio.count()) await page.locator('[data-settings-trigger]').click();
       await search().waitFor();
     }
   };
+  // Software-rendered previews can delay input, clicks and the mounting of a lazy settings panel.
+  const searchStep = async (key, action, perform) => {
+    const start = performance.now();
+    await perform({ timeout: 30_000 });
+    const elapsed = Math.round(performance.now() - start);
+    if (elapsed > assertionTimeout) console.warn(`[SettingsSearch] ${action} for ${key} took ${elapsed} ms`);
+  };
   const choose = async key => {
     const entry = entries.get(key); assert(entry, `indexed destination ${key}`);
-    await open(); await search().fill(entry.label);
+    await open();
+    await searchStep(key, 'Fill', options => search().fill(entry.label, options));
     const option = results().locator(`[data-search-key="${key}"]`);
-    await option.waitFor(); await option.click();
+    await option.waitFor();
+    assert(await option.isEnabled(), `${key}: visible search option is enabled`);
+    // The button changes React state in place. Verify the closed list, mounted panel and focused control below.
+    await searchStep(key, 'Click', options => option.click({ ...options, noWaitAfter: true }));
     return entry;
   };
   // Verify the actual focused target against its owning scroll viewport, not merely a rendered label.
   const landing = async (key, expected = {}) => {
     const entry = await choose(key);
+    if (entry.mode) {
+      // Start the focus assertion only once this style's actual options have replaced its Suspense fallback.
+      const panel = page.locator(`[data-visualizer-settings="${entry.mode}"]`)
+        .filter({ hasNot: page.locator('[data-visual-settings-pending]') });
+      await searchStep(key, 'Load settings', options => panel.waitFor({ ...options, state: 'attached' }));
+    }
     await visualFrame(page);
     await page.waitForFunction(() => document.activeElement?.classList.contains('desktop-settings-search-target'));
     if (expected.hint) await page.waitForFunction(({ label, hint }) => {
@@ -105,7 +122,7 @@ try {
       return text.includes(label) && text.includes(hint);
     }, { label: entry.label, hint: expected.hint });
     const sample = await page.evaluate(() => {
-      const active = document.activeElement, content = active.closest('.desktop-settings-scroll,.desktop-visual-content');
+      const active = document.activeElement, content = active.closest('.desktop-settings-scroll,.desktop-visual-content,.st-scroll');
       const label = active.closest('label'), parent = label?.parentElement ?? active.parentElement;
       const named = element => element?.getAttribute('aria-label') || element?.getAttribute('aria-labelledby')?.split(/\s+/).map(id => document.getElementById(id)?.textContent ?? '').join(' ');
       return { tag: active.tagName, type: active.getAttribute('type'), role: active.getAttribute('role'), aria: named(active), title: active.getAttribute('title'),
@@ -118,7 +135,13 @@ try {
         bounds: active.getBoundingClientRect().toJSON(), viewport: content?.getBoundingClientRect().toJSON(),
         contentScrollTop: content?.scrollTop, pageX: scrollX, pageY: scrollY, hint: document.querySelector('.desktop-settings-search-hint')?.textContent ?? '' };
     });
+    assert.equal(await results().count(), 0, `${key}: choosing a result closes the list`);
     assert.equal(sample.section, entry.section, `${key}: destination section`);
+    if (entry.section !== 'main') {
+      assert.equal(await page.locator('[data-desktop-visual-settings]').count(), 0, 'no duplicate desktop options overlay');
+      assert.equal(await page.getByRole('button', { name: '桌面选项', exact: true }).count(), 0, 'no duplicate desktop options entry');
+      assert.equal(await page.locator('[data-desktop-visual-studio] [role=dialog]').count(), 1, 'search stays in one studio');
+    }
     if (expected.aria) assert.equal(sample.aria, expected.aria, `${key}: exact named control`);
     if (expected.mode) assert.equal(sample.ownerMode, expected.mode, `${key}: original mode parameter panel`);
     if (expected.background) assert.equal(sample.ownerBackground, expected.background, `${key}: original background parameter panel`);
@@ -156,6 +179,7 @@ try {
     ['main.topmost', { type: 'checkbox', text: '窗口置顶' }],
     ['main.online-title', { aria: '在线搜索歌名' }], ['main.online-artist', { aria: '在线搜索歌手' }],
     ['main.source-qq', { aria: '启用QQ 音乐歌词源' }], ['main.audio', { text: '跟随系统声音变化', type: 'checkbox' }],
+    ['main.fia-current', { text: '编辑当前歌词' }], ['main.fia-external', { text: '编辑外部 FIA 文件' }],
     ['main.local-import', { text: '导入歌词' }], ['main.manual-clock', { text: '手动歌词时钟', type: 'checkbox' }],
   ]) await attempt(key, () => landing(key, expected));
   await attempt('main-disclosures-and-draft', async () => {
@@ -171,7 +195,7 @@ try {
     assert.equal(await main().locator('details').filter({ has: page.locator('[data-settings-target="manual-clock"]') }).getAttribute('open'), '');
   });
   for (const [key, expected] of [
-    ['common.options.fontFamily', { aria: '字体' }], ['common.options.fontSize', { aria: '字号', type: 'range' }],
+    ['common.options.fontFamily', { text: '无衬线' }], ['common.options.fontSize', { aria: '字号', type: 'range' }],
     ['common.options.fontWeight', { aria: '自动字重', hint: '自动字重' }],
     ['subtitle.options.fontFamily', { aria: '字幕继承歌词字体', hint: '字幕继承歌词字体' }],
     ['subtitle.options.fontWeight', { aria: '字幕继承歌词字体', hint: '字幕继承歌词字体' }],
@@ -180,7 +204,7 @@ try {
     ['common.options.uploadCustomFont', { text: '选择自定义字体', hint: '选择自定义字体' }],
     ['subtitle.options.chooseSystemFont', { aria: '字幕继承歌词字体', hint: '字幕继承歌词字体' }],
     ['subtitle.options.hidePlayerTranslationSubtitle', { aria: '隐藏底部字幕层' }],
-    ['visualizer.desktopVisual.previewTitle', { text: '样式预览' }],
+    ['visualizer.desktopVisual.previewTitle', { text: '踊' }],
     ['visualizer.options.randomPool', { aria: '每首歌随机歌词动画', hint: '每首歌随机歌词动画' }],
     ['visualizer.options.randomVisualizerReroll', { aria: '每首歌随机歌词动画', hint: '每首歌随机歌词动画' }],
     ['background.options.videoLayerPickFile', { aria: '在歌词后方显示视频', hint: '在歌词后方显示视频' }],
@@ -199,21 +223,50 @@ try {
     ['claddagh', 'claddaghRadiusScale'], ['cappella', 'cappellaAvatarSource'], ['tilt', 'tiltSplitProbability'],
     ['diorama', 'dioramaCameraSpeed'], ['pendolo', 'pendoloWheelCenterX'], ['monet', 'monetFontScale'],
     ['sonnet', 'sonnetTextureResolution'], ['tempera', 'temperaTextureResolution'], ['lumiere', 'lumiereLightIntensity'], ['hanabi', 'hanabiSparkAmount'],
-    ['machi', 'machiCameraSection'], ['nebbia', 'nebbiaStrokeWidth'], ['still'],
+    ['machi', 'machiCameraSection'], ['nebbia', 'nebbiaStrokeWidth', '笔画粗细'],
+    ['miro', 'miroThemeColorMix', '主题色占比'],
+    ['metaphor', 'metaphorCutPace', '切换快慢'], ['tune', 'tuneKeywordColors', '关键字着色'], ['still'],
   ];
   assert.deepEqual(modes.map(([mode]) => mode).sort(), builtins.styles.sort());
-  for (const [mode, parameter] of modes) await attempt(`mode-${mode}`, async () => {
+  // Hold the studio preview during the style sweep so outgoing WebGL scenes do not stall the next pointer input.
+  const pausePreview = page.getByRole('button', { name: '暂停预览', exact: true });
+  const resumePreview = page.getByRole('button', { name: '继续预览', exact: true });
+  if (await pausePreview.isVisible()) {
+    await pausePreview.click();
+    await resumePreview.waitFor();
+  }
+  for (const [mode, parameter, aria] of modes) await attempt(`mode-${mode}`, async () => {
     const key = parameter ? `visualizer.${mode}.options.${parameter}` : `visualizer.${mode}`;
-    await landing(key, parameter ? { mode } : {});
+    const sample = await landing(key, parameter ? { mode, aria } : {});
+    assert.equal(sample.hint, '', `${key}: available style settings do not fall back to another control`);
     assert.equal(await page.locator(`[data-visualizer-settings="${mode}"]`).count(), 1);
-    assert.equal(await page.locator('[data-visual-mode="classic"]').getAttribute('aria-pressed'), 'true');
+    assert.equal((await readVisual(page)).mode, 'classic', 'search inspects a style without changing the playing style');
     if (mode !== 'classic') assert((await page.locator('.desktop-search-editing').textContent()).includes(entries.get(`visualizer.${mode}`).label));
   });
+  if (await resumePreview.isVisible()) {
+    await resumePreview.click();
+    await pausePreview.waitFor();
+  }
   for (const [mode, sections] of [
     ['sonnet', ['sonnetQualitySection', 'sonnetMotionSection', 'sonnetPostProcessSection', 'sonnetDisplaySection']],
     ['tempera', ['temperaImageSection', 'temperaQualitySection', 'temperaMotionSection', 'temperaPostProcessSection', 'temperaLyricSection', 'temperaDisplaySection']],
     ['lumiere', ['lumiereLightSection', 'lumiereAtmosphereSection', 'lumiereTextSection', 'lumiereThemeSection', 'lumierePerformanceSection']],
+    ['metaphor', ['metaphorCameraSection', 'metaphorInkSection', 'lyricRenderSection']],
   ]) for (const section of sections) await attempt(`section-${mode}-${section}`, () => landing(`visualizer.${mode}.options.${section}`, { mode, sectionHeading: true }));
+  await attempt('metaphor-keyword-colors', () => landing('visualizer.metaphor.options.metaphorKeywordColors', { mode: 'metaphor', aria: '关键字着色' }));
+  await attempt('tune-scene', () => landing('visualizer.tune.options.tuneScene_snow', { mode: 'tune', text: '雪地' }));
+  await attempt('tune-character', () => landing('visualizer.tune.options.tuneName_kimi', { mode: 'tune', text: 'Kimi' }));
+  await attempt('tune-beat', () => landing('visualizer.tune.beat.tune.actorBeat.strength', { mode: 'tune', type: 'range', effect: 'tune.actorBeat' }));
+  await attempt('global-chorus-marker', () => landing('global.options.progressBarChorusMarker', { aria: '进度条副歌标记' }));
+  await attempt('decoration-colors', () => landing('common.options.aiThemeWordColors', { aria: '关键词着色' }));
+  await attempt('decoration-icons', () => landing('common.options.aiThemeLyricsIcons', { aria: '歌词图标' }));
+  await attempt('miro-snow', () => landing('visualizer.miro.options.miroSnowNight', { mode: 'miro', aria: '雾笺 · 雪夜街道' }));
+  await attempt('nebbia-direct', () => landing('visualizer.nebbia.options.nebbiaDirectWrite', { mode: 'nebbia', aria: '直接手写' }));
+  await attempt('nebbia-snow-strength', () => landing('visualizer.nebbia.beat.nebbia.snowRide.strength.snow', { mode: 'nebbia', type: 'range', effect: 'nebbia.snowRide', aria: '落雪强度' }));
+  await attempt('nebbia-snow-bump', () => landing('visualizer.nebbia.beat.nebbia.snowRide.strength.bump', { mode: 'nebbia', type: 'range', effect: 'nebbia.snowRide', aria: '颠簸强度' }));
+  await attempt('nebbia-snow', () => landing('visualizer.nebbia.options.nebbiaBehind_snowNight', { mode: 'nebbia', text: '雪夜街道' }));
+  await attempt('nebbia-hidden-snow', () => landing('visualizer.nebbia.options.nebbiaSnowGroundMelt', { mode: 'nebbia', hint: '窗外' }));
+  await attempt('metaphor-beat-effect-strength', () => landing('visualizer.metaphor.beat.metaphor.annihilation.strength', { mode: 'metaphor', type: 'range', effect: 'metaphor.annihilation' }));
   await attempt('diorama-geometry-child-disclosure', async () => {
     const entry = entries.get('visualizer.diorama.options.dioramaGeometryRings');
     await landing(entry.key, { mode: 'diorama', aria: entry.label, legend: entry.context });
@@ -253,6 +306,8 @@ try {
   await attempt('hidden-monet-custom-color', () => landing('background.monet.options.monetBackgroundWashCustomColor', { background: 'monet', hint: '水洗色彩' }));
   await attempt('hidden-monet-layout-offset', () => landing('background.monet.options.monetHalfPaneOffsetX', { background: 'monet', hint: '布局模式' }));
   await attempt('hidden-monet-drift-strength', () => landing('background.monet.options.monetBackgroundDriftStrength', { background: 'monet', hint: '缓慢漂移' }));
+  await attempt('nomand-ascii', () => landing('background.nomand.options.nomandBackgroundEffectAscii', { background: 'nomand', text: '字符画' }));
+  await attempt('hidden-nomand-ascii-motion', () => landing('background.nomand.options.nomandBackgroundAsciiMotion', { background: 'nomand', hint: '字符画' }));
   await attempt('latent-context-and-breadcrumb', async () => {
     await open(); await search().fill('基础速度');
     const dithering = results().locator('[data-search-key="background.latent.Dithering.latentBaseSpeed"]');

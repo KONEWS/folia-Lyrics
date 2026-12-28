@@ -6,12 +6,18 @@ import { emitVisual, visualFrame } from './desktop-visual-fixture.mjs';
 // test/secondary-contrast-fixture.mjs — compare actual foreground and backdrop PNG pixels under extreme desktop backgrounds.
 const colorsUrl = new URL('../src/utils/themeColorMath.ts', import.meta.url).href;
 const colorLoader = registerHooks({ resolve(specifier, context, next) {
-  return next(context.parentURL === colorsUrl && specifier === './colorMix'
-    ? new URL('../src/utils/colorMix.ts', import.meta.url).href : specifier, context);
+  return next(context.parentURL === colorsUrl && ['./colorMix', './oklab'].includes(specifier)
+    ? new URL(`../src/utils/${specifier.slice(2)}.ts`, import.meta.url).href : specifier, context);
 } });
 let getContrastRatio;
 try { ({ getContrastRatio } = await import(colorsUrl)); } finally { colorLoader.deregister(); }
 const rgb = pixel => `rgb(${pixel[0]}, ${pixel[1]}, ${pixel[2]})`;
+
+// SwiftShader may still be compositing the frosted surface after fonts are ready.
+// Use the renderer screenshot budget here without lengthening input or focus assertions.
+export function captureDesktopSurface(page, path) {
+    return page.screenshot({ path, timeout: 90_000 });
+}
 
 // Hide only glyph paint for a second real screenshot; backgrounds, selected fills, layout and blur remain unchanged.
 async function textContrast(page, entries, context, output, samples) {
@@ -19,27 +25,34 @@ async function textContrast(page, entries, context, output, samples) {
   for (const [locator, role] of entries) {
     const value = await locator.evaluate(element => {
       const style = getComputedStyle(element), root = document.querySelector('.desktop-lyrics'), theme = getComputedStyle(root);
-      const range = document.createRange(); range.selectNodeContents(element);
-      const lines = Array.from(range.getClientRects(), bounds => bounds.toJSON()).filter(bounds => bounds.width > 1 && bounds.height > 0);
+      // A selected tab also contains an underline anchor. Only text nodes yield glyph samples.
+      const range = document.createRange(), text = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      const lines = [];
+      for (let node = text.nextNode(); node; node = text.nextNode()) {
+        if (!node.textContent.trim()) continue;
+        range.selectNodeContents(node);
+        for (const bounds of range.getClientRects()) if (bounds.width > 1 && bounds.height > 0) lines.push(bounds.toJSON());
+      }
       return { bounds: element.getBoundingClientRect().toJSON(), lines, text: element.textContent.trim(), color: style.color,
         theme: { cover: root.classList.contains('cover-theme'), base: theme.getPropertyValue('--desktop-glass-base').trim(),
           text: style.getPropertyValue('--glass-text').trim(), muted: style.getPropertyValue('--glass-muted').trim() },
-        opacity: style.opacity, previousColor: element.style.getPropertyValue('color'), colorPriority: element.style.getPropertyPriority('color'),
+        opacity: style.opacity, previousColor: element.style.getPropertyValue('-webkit-text-fill-color'), colorPriority: element.style.getPropertyPriority('-webkit-text-fill-color'),
         previousShadow: element.style.getPropertyValue('text-shadow'), shadowPriority: element.style.getPropertyPriority('text-shadow') };
     });
     assert(value.bounds.width > 0 && value.bounds.height > 0, `${context}/${role}: real text has a visible rectangle`);
     metadata.push({ locator, role, ...value });
   }
-  const before = PNG.sync.read(await page.screenshot({ path: `${output}/secondary-readable-${context}.png` }));
+  const before = PNG.sync.read(await captureDesktopSurface(page, `${output}/secondary-readable-${context}.png`));
   let background;
   try {
     for (const { locator } of metadata) await locator.evaluate(element => {
-      element.style.setProperty('color', 'transparent', 'important'); element.style.setProperty('text-shadow', 'none', 'important');
+      // The kit transitions color on hover. Suppress glyph paint directly so a half-faded label cannot become the backdrop.
+      element.style.setProperty('-webkit-text-fill-color', 'transparent', 'important'); element.style.setProperty('text-shadow', 'none', 'important');
     });
-    await visualFrame(page); background = PNG.sync.read(await page.screenshot({ path: `${output}/secondary-backdrop-${context}.png` }));
+    await visualFrame(page); background = PNG.sync.read(await captureDesktopSurface(page, `${output}/secondary-backdrop-${context}.png`));
   } finally {
     for (const value of metadata) await value.locator.evaluate((element, previous) => {
-      for (const [property, value, priority] of [['color', previous.previousColor, previous.colorPriority],
+      for (const [property, value, priority] of [['-webkit-text-fill-color', previous.previousColor, previous.colorPriority],
         ['text-shadow', previous.previousShadow, previous.shadowPriority]]) {
         if (value) element.style.setProperty(property, value, priority); else element.style.removeProperty(property);
       }

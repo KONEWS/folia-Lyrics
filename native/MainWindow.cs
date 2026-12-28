@@ -23,11 +23,12 @@ internal sealed partial class MainWindow : Form
     private string lyricKey = "\0";
     private Song? presentedSong;
     // True once the last spectrum frame sent to the page was all zeros (nothing more to send until sound returns).
-    private bool spectrumSilent;
+    private bool spectrumSilent, fiaDraftDirty;
     private readonly Queue<long> webReloads = new();
     private const string AppOrigin = "https://folia.local/";
-    // The page only sends small control JSON (the largest field is a song key); anything near this size is not from the page.
+    // Only saveFia carries a lyric document. Bound its JSON escaping overhead before parsing, then validate its UTF-8 byte length.
     private const int MaxWebMessageChars = 1 << 20, MaxWebReloads = 3;
+    private const int MaxFiaMessageChars = MaxWebMessageChars + 2 * LyricFiles.MaximumTextBytes;
     private const long WebReloadWindowMs = 120_000;
     public MainWindow()
     {
@@ -44,7 +45,13 @@ internal sealed partial class MainWindow : Form
         mediaTimer.Tick += async (_, _) => await Poll();
         media.RefreshRequested += RequestMediaPoll;
         audioTimer.Tick += (_, _) => SendSpectrum();
-        FormClosed += (_, _) => { lifetime.Cancel(); lyricWork?.Cancel(); online.Dispose(); media.Dispose(); mediaTimer.Dispose(); audioTimer.Dispose(); audio.Dispose(); tray.Visible = false; trayMenu?.Dispose(); tray.Dispose(); };
+        FormClosing += (_, e) =>
+        {
+            if (!e.Cancel && fiaDraftDirty && e.CloseReason == CloseReason.UserClosing)
+                e.Cancel = MessageBox.Show(this, "歌词编辑器还有未保存的修改。要放弃修改并退出吗？", Text,
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes;
+        };
+        FormClosed += (_, _) => { CancelBackup(); lifetime.Cancel(); lyricWork?.Cancel(); online.Dispose(); media.Dispose(); mediaTimer.Dispose(); audioTimer.Dispose(); audio.Dispose(); tray.Visible = false; trayMenu?.Dispose(); tray.Dispose(); };
     }
     // 仅给当前前台歌词窗口补焦点，异步初始化完成时不抢其他程序的焦点。
     private void FocusLyricsIfActive()
@@ -69,15 +76,18 @@ internal sealed partial class MainWindow : Form
             core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
             core.NewWindowRequested += (_, e) => e.Handled = true;
             core.NavigationStarting += (_, e) => { if (!e.Uri.StartsWith(AppOrigin, StringComparison.Ordinal)) e.Cancel = true; };
-            core.ProcessFailed += (_, e) => OnWebProcessFailed(e);
+            core.NavigationCompleted += (_, _) => CancelBackup();
+            core.ProcessFailed += (_, e) => { CancelBackup(); OnWebProcessFailed(e); };
             core.WebMessageReceived += (_, e) =>
             {
                 if (!e.Source.StartsWith(AppOrigin, StringComparison.Ordinal)) return;
                 try
                 {
                     var json = e.WebMessageAsJson;
-                    if (json.Length > MaxWebMessageChars) return;
-                    using var message = JsonDocument.Parse(json); var command = message.RootElement.Clone();
+                    if (json.Length > MaxFiaMessageChars) return;
+                    using var message = JsonDocument.Parse(json);
+                    if (json.Length > MaxWebMessageChars && message.RootElement.Text("type") != "saveFia") return;
+                    var command = message.RootElement.Clone();
                     // Leave the WebView callback before file dialogs or native move/resize loops.
                     BeginInvoke(async () =>
                     {

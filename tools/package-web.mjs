@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { zipSync } from 'fflate';
+import { verifyDesktopPackagedModels } from './desktopAnalysisModels.mjs';
 
 // tools/package-web.mjs
 // 打包结果必须可复现：native/FoliaLyrics.csproj 会对 web-assets.zip 取 SHA256，程序按这个摘要决定
@@ -28,5 +29,6 @@ collect('dist-desktop');
 collect('licenses', 'licenses/');
 files['licenses/Folia-AGPL-3.0.txt'] = new Uint8Array(readFileSync('LICENSE'));
 files['licenses/README-DESKTOP.md'] = new Uint8Array(readFileSync('README-DESKTOP.md'));
+verifyDesktopPackagedModels(files);
 writeFileSync('native/web-assets.zip', zipSync(files, { level: 6, mtime: FIXED_MTIME }));
 console.log('Web assets and license notices packaged');

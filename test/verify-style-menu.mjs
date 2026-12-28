@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
-import { selectDesktopOption } from './desktop-select.mjs';
+import { assertDynamicModes, dynamicModes, selectDesktopOption } from './desktop-select.mjs';
 
 // test/verify-style-menu.mjs — real pointer evidence for the fullscreen style menu and whole capsule.
 const menuName = '歌词样式';
@@ -12,7 +12,7 @@ const settle = page => page.waitForFunction(() => {
   const element = document.querySelector('.desktop-top-menu');
   const capsule = document.querySelector('.topbar-mode-picker');
   return element && capsule && getComputedStyle(element).opacity === '1'
-    && Math.abs(element.getBoundingClientRect().width - capsule.getBoundingClientRect().width) <= 0.75;
+    && Math.abs(element.getBoundingClientRect().width - Math.min(Math.max(160, capsule.getBoundingClientRect().width), innerWidth - 16)) <= 0.75;
 });
 const state = page => page.evaluate(() => ({ rootClass: document.querySelector('.desktop-lyrics')?.className,
   expanded: document.querySelector('[role="combobox"][aria-label="歌词样式"]')?.getAttribute('aria-expanded'),
@@ -33,7 +33,7 @@ async function originalGlyphShapes() {
       attributes: Object.fromEntries([...attributes.matchAll(/(\w+)="([^"]*)"/g)]
         .map(([, name, value]) => [name.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase()), value])) }));
   }
-  assert(Object.keys(shapes).length >= 14, 'every upstream style declares its glyph alongside its entry');
+  for (const mode of dynamicModes) assert(shapes[mode]?.length, mode + ' must declare a glyph in its entry');
   return shapes;
 }
 
@@ -45,7 +45,7 @@ export async function reproduceStyleMenu(page, song, output) {
   await selectDesktopOption(page, menuName, { value: 'classic' });
   await emit(page, 'windowState', { fullscreen: true, maximized: false, clickThrough: false });
   await trigger(page).click(); await settle(page);
-  const before = await state(page), option = await menu(page).getByRole('option').first().boundingBox();
+  const before = await state(page), option = await menu(page).getByRole('option', { selected: true }).boundingBox();
   assert.equal(before.expanded, 'true'); assert(option);
   await page.screenshot({ path: `${output}/style-menu-baseline-open.png` });
   await page.mouse.move(option.x + option.width / 2, option.y + option.height / 2);
@@ -82,7 +82,7 @@ export async function verifyStyleMenu(page, song, output) {
   };
   // Use small pointer steps through the anchor/menu gap so the intervening hit targets are tested too.
   const enterMenu = async context => {
-    const start = await trigger(page).boundingBox(), option = await menu(page).getByRole('option').first().boundingBox(); assert(start && option);
+    const start = await trigger(page).boundingBox(), option = await menu(page).getByRole('option', { selected: true }).boundingBox(); assert(start && option);
     const x = start.x + start.width / 2, from = start.y + start.height / 2, to = option.y + option.height / 2;
     for (let step = 0; step <= 16; step++) { await page.mouse.move(x, from + (to - from) * step / 16); await frame(page); await retained(`${context}-step-${step}`); }
   };
@@ -97,10 +97,10 @@ export async function verifyStyleMenu(page, song, output) {
         scrollbar: getComputedStyle(scroll).scrollbarWidth, webkitScrollbar: getComputedStyle(scroll, '::-webkit-scrollbar').display,
         overflow: getComputedStyle(scroll).overflowY, groupRole: element.getAttribute('role'), footerCount: element.querySelectorAll('[data-custom-select-footer]').length };
     });
-    const expectedWidth = Math.min(sample.capsule.width, sample.width - 16), expectedLeft = Math.max(8, Math.min(sample.capsule.left, sample.width - expectedWidth - 8));
-    assert(Math.abs(sample.menu.width - expectedWidth) <= 0.75 && Math.abs(sample.menu.left - expectedLeft) <= 0.75, `${context}: both menu edges follow the whole capsule`);
+    const expectedWidth = Math.min(Math.max(160, sample.capsule.width), sample.width - 16), expectedLeft = Math.max(8, Math.min(sample.capsule.left, sample.width - expectedWidth - 8));
+    assert(Math.abs(sample.menu.width - expectedWidth) <= 0.75 && Math.abs(sample.menu.left - expectedLeft) <= 0.75, `${context}: menu follows the whole capsule with its minimum width`);
     assert(sample.menu.top >= 7.5 && sample.menu.bottom <= sample.height - 7.5, `${context}: menu stays within the viewport`);
-    assert.equal(sample.count, 15); assert.equal(sample.randomCount, 1); assert.equal(sample.groupRole, 'group'); assert.equal(sample.footerCount, 1);
+    assert.equal(sample.count, dynamicModes.length + 1); assert.equal(sample.randomCount, 1); assert.equal(sample.groupRole, 'group'); assert.equal(sample.footerCount, 1);
     assert.equal(sample.scrollbar, 'none'); assert.equal(sample.webkitScrollbar, 'none');
     assert(['auto', 'scroll'].includes(sample.overflow)); assert(sample.scrollHeight > sample.clientHeight);
     samples.push({ context, geometry: sample });
@@ -122,7 +122,7 @@ export async function verifyStyleMenu(page, song, output) {
         shapes: svg ? [...svg.children].map(child => ({ tag: child.tagName.toLowerCase(),
           attributes: Object.fromEntries([...child.attributes].map(attribute => [attribute.name, attribute.value])) })) : [] };
     }));
-    assert.equal(rows.filter(row => row.value !== '__random__').length, 14);
+    assertDynamicModes(rows);
     assert.equal(rows.filter(row => row.value === '__random__').length, 1); assert.equal(rows.some(row => row.value === 'still'), false);
     for (const row of rows) {
       assert.equal(row.iconCount, 1, `${context}/${row.value}: exactly one decorative icon`); assert.equal(row.labelCount, 1);
@@ -184,7 +184,7 @@ export async function verifyStyleMenu(page, song, output) {
     checks.push('no redundant style text; Sparkles, current name, chevron and outer padding open one semantic capsule with its accessible label and title intact');
 
     await open(); await icons('1280x800-original-icons'); await close();
-    checks.push('all fourteen decorative 16px schematics match the original player SVG paths; the random Shuffle control shares their selected colors and aligned icon and label columns');
+    checks.push('all decorative 16px schematics match the original player SVG paths; the random Shuffle control shares their selected colors and aligned icon and label columns');
     for (const [value, name] of [['sonnet', '商籁'], ['lumiere', '绘光'], ['diorama', '镜台']]) {
       await open(); const option = menu(page).getByRole('option', { name, exact: true });
       assert.equal(await option.getAttribute('data-value'), value);
@@ -222,7 +222,7 @@ export async function verifyStyleMenu(page, song, output) {
     await page.keyboard.press('Enter'); await menu(page).waitFor({ state: 'detached' }); assert.equal(await trigger(page).getAttribute('data-value'), lastValue);
     await selectDesktopOption(page, menuName, { value: 'classic' }); await open(); await bounds('450x300-after-selection');
     await page.screenshot({ path: `${output}/style-menu-narrow.png` }); await close();
-    checks.push('450x300 menu hides its scrollbar while wheel and End/Enter can select the fourteenth upstream style without changing system volume');
+    checks.push('450x300 menu hides its scrollbar while wheel and End/Enter can select the final upstream style without changing system volume');
 
     await windowState(true); await open(); await bounds('450x300-fullscreen'); await icons('450x300-fullscreen-icons'); await enterMenu('450x300-fullscreen');
     await page.screenshot({ path: `${output}/style-icons-narrow-fullscreen.png` }); await close(); await windowState();

@@ -105,14 +105,18 @@ export const collectTemperaArchiveEntries = (
 ): TemperaArchiveImageEntry[] => {
     const paths = Object.keys(files);
     const entries: TemperaArchiveImageEntry[] = [];
+    const used = new Set<string>();
     manifest.forEach(rawImage => {
         const image = normalizePlacement(rawImage);
         if (!image) return;
         const prefix = `images/${image.id}`;
-        const path = paths.find(name => name === prefix || (
-            name.startsWith(`${prefix}.`) && Boolean(extensionFromName(name))
+        // Legacy IDs may contain dots and the original filename. Never match a longer ID by prefix.
+        const matches = paths.filter(name => name === prefix || (
+            name.slice(0, name.lastIndexOf('.')) === prefix && Boolean(extensionFromName(name))
         ));
-        if (!path) return;
+        if (matches.length !== 1 || used.has(matches[0])) return;
+        const path = matches[0];
+        used.add(path);
         const bytes = files[path];
         if (!bytes) return;
         const mimeType = detectImageMimeType(bytes, path, image.name);

@@ -4,7 +4,7 @@ import { inspectDesktopLyrics } from './inspectDesktopLyrics';
 
 // src/desktopLyrics/bridge.ts
 export type Clock = { position: number; duration: number; playing: boolean; rate: number; hasTimeline: boolean; received: number; key?: string; sessionId?: string; sequence?: number };
-export type MediaCapabilities = { play: boolean; pause: boolean; toggle: boolean; previous: boolean; next: boolean };
+export type MediaCapabilities = { play: boolean; pause: boolean; toggle: boolean; previous: boolean; next: boolean; seek?: boolean };
 export type MediaAction = 'play' | 'pause' | 'previous' | 'next';
 export type MediaSource = { id: string; label: string; playing?: boolean };
 export type Session = Clock & { key: string; title: string; artist: string; album?: string; cover: string; source: string; sessionId?: string; controls?: MediaCapabilities | null; sources: MediaSource[] };
@@ -16,7 +16,11 @@ export type OnlineCandidate = { key: string; provider: string; id: string; title
 export type OnlineState = { key: string; busy: boolean; message: string; candidates: OnlineCandidate[]; errors: string[]; selectedKey: string; phase?: 'idle' | 'matching' | 'ready' | 'choice' | 'failed' };
 export const EMPTY_ONLINE: OnlineState = { key: '', busy: false, message: '播放歌曲后自动匹配在线歌词', candidates: [], errors: [], selectedKey: '' };
 export type LibrarySummary = { folders: string[]; count: number };
-export type Message = { type: 'windowState'; data: { maximized: boolean; fullscreen: boolean; clickThrough?: boolean } } | { type: 'session'; data: Session } | { type: 'clock'; data: Clock } | { type: 'lyrics'; data: LyricPacket }
+export type FiaFileResult =
+    | { requestId: string; status: 'opened'; name: string; content: string }
+    | { requestId: string; status: 'saved' | 'applied' | 'cancelled' | 'changed' | 'failed' };
+export type BackupResult = { requestId: string; status: 'ready' | 'saved' | 'cancelled' | 'failed'; offset: number };
+export type Message = { type: 'backupFile'; data: BackupResult } | { type: 'fiaFile'; data: FiaFileResult } | { type: 'windowState'; data: { maximized: boolean; fullscreen: boolean; clickThrough?: boolean } } | { type: 'session'; data: Session } | { type: 'clock'; data: Clock } | { type: 'lyrics'; data: LyricPacket }
   | { type: 'systemFonts'; data: { requestId: string; families: string[]; error?: string } }
   | { type: 'videoLayerFile'; data: { status: 'none' | 'ready' | 'missing'; name: string | null; source: string | null; error?: string; picked?: boolean } }
   | { type: 'inspectLyrics'; data: { requestId: string; packet: LyricPacket } }
@@ -43,6 +47,18 @@ export function normalizeMessage(raw: unknown): Message | null {
   if (!isRecord(raw) || typeof raw.type !== 'string' || !raw.type || !isRecord(raw.data)) return null;
   const data = raw.data;
   switch (raw.type) {
+    case 'backupFile':
+      if (typeof data.requestId !== 'string' || !data.requestId || data.requestId.length > 80
+          || typeof data.status !== 'string' || !['ready', 'saved', 'cancelled', 'failed'].includes(data.status)
+          || typeof data.offset !== 'number' || !Number.isSafeInteger(data.offset) || data.offset < 0) return null;
+      return { type: 'backupFile', data: data as BackupResult };
+    case 'fiaFile': {
+      if (typeof data.requestId !== 'string' || !data.requestId || data.requestId.length > 80) return null;
+      if (data.status === 'opened') {
+        if (typeof data.name !== 'string' || typeof data.content !== 'string' || data.content.length > 8_000_000) return null;
+      } else if (typeof data.status !== 'string' || !['saved', 'applied', 'cancelled', 'changed', 'failed'].includes(data.status)) return null;
+      return { type: 'fiaFile', data: data as FiaFileResult };
+    }
     case 'inspectLyrics':
       return typeof data.requestId === 'string' && data.requestId.length > 0 && data.requestId.length <= 80 && isRecord(data.packet)
         && typeof data.packet.key === 'string' && typeof data.packet.content === 'string'

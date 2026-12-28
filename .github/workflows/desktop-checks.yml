@@ -19,7 +19,8 @@ jobs:
   web:
     name: Desktop UI checks
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # Allow the focused checks (~25 min), two software-rendered sweeps (~55 min each) and diagnostics.
+    timeout-minutes: 145
 
     steps:
       - name: Check out Git repository
@@ -80,6 +81,18 @@ jobs:
         env:
           FOLIA_CHECKS_ONLY: offset
           FOLIA_UI_OUTPUT: test-results/desktop-offset-ci
+
+      - name: Restore JSON and image backups into a fresh browser profile
+        run: npm run test:desktop:ui
+        env:
+          FOLIA_CHECKS_ONLY: backup
+          FOLIA_UI_OUTPUT: test-results/desktop-backup-ci
+
+      - name: Run desktop FIA editor regression
+        run: npm run test:desktop:ui
+        env:
+          FOLIA_CHECKS_ONLY: fia
+          FOLIA_UI_OUTPUT: test-results/desktop-fia-ci
 
       - name: Run music app shortcut browser regression
         run: node test/verify-music-apps.mjs

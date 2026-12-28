@@ -11,6 +11,20 @@ internal static class ProgressiveSearchChecks
         => new(provider, id, Query.Title, Query.Artist, album, duration, "timed");
     private static Provider Ready(string id, params LyricCandidate[] candidates) => new(id, _ => Task.FromResult(candidates));
 
+    private static async Task SimilarityBreaksTies(Action<bool, string> check)
+    {
+        foreach (var (title, near, far) in new[] { ("Lemon", "Lemon Live", "Melon"), ("雪夜", "雪夜街道", "晴天"), ("星K", "星K光", "星A") })
+        {
+            var query = Query with { Title = title };
+            using var online = new OnlineLyrics([Ready("qq", Candidate("qq", "far") with { Title = far },
+                Candidate("qq", "near") with { Title = near }, Candidate("qq", "exact") with { Title = title })], TimeSpan.Zero);
+            var result = await online.Search(query, ["qq"], CancellationToken.None);
+            check(result.Candidates.Select(c => c.Id).SequenceEqual(["exact", "near", "far"])
+                && result.Candidates[1].Score == result.Candidates[2].Score && !result.Candidates[1].AutoEligible,
+                "similar versions break ties without receiving exact-title credit: " + title);
+        }
+    }
+
     public static async Task Run(Action<bool, string> check)
     {
         await PreferredWithinWindow(check);
@@ -22,6 +36,7 @@ internal static class ProgressiveSearchChecks
         await FailedCallbackCancelsSearch(check);
         await ManualSearchWaitsForAllPages(check);
         await CandidateGroupsPreferQq(check);
+        await SimilarityBreaksTies(check);
         using var empty = new OnlineLyrics([Ready("kugou", Candidate("kugou"))], TimeSpan.Zero);
         var callbacks = 0;
         var result = await empty.SearchProgressive(Query, [], CancellationToken.None, _ => { callbacks++; return Task.FromResult(false); });

@@ -3,15 +3,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 // src/desktopLyrics/useDesktopSettingsModules.ts — warm settings after first paint and open only complete panels.
 type SettingsModules = {
   visual: typeof import('./DesktopVisualSettings')['default'] | null;
+  fia: typeof import('./DesktopFiaEditor')['default'] | null;
   segmentation: typeof import('./DesktopSegmentationSettings')['default'] | null;
 };
 type SettingsKind = keyof SettingsModules;
 type SettingsComponent = NonNullable<SettingsModules[SettingsKind]>;
-const cached: SettingsModules = { visual: null, segmentation: null };
+const cached: SettingsModules = { visual: null, segmentation: null, fia: null };
 const pending: Partial<Record<SettingsKind, Promise<SettingsComponent>>> = {};
 // Keep each import in its own loader so the production bundle attaches the right CSS dependency.
 const loaders = {
   visual: () => import('./DesktopVisualSettings'),
+  fia: () => import('./DesktopFiaEditor'),
   segmentation: () => import('./DesktopSegmentationSettings'),
 };
 

@@ -4,7 +4,9 @@ import { exportDesktopVisualConfig, importDesktopVisualConfig } from '@/desktopL
 import { applyTypographyPatch } from '@/desktopLyrics/desktopVisualFields';
 import { useVisualizerSettingsStore } from '@/stores/useVisualizerSettingsStore';
 import { useTypographySettingsStore } from '@/stores/useTypographySettingsStore';
+import { usePlayerChromeSettingsStore } from '@/stores/usePlayerChromeSettingsStore';
 import { useThemeSettingsStore } from '@/stores/useThemeSettingsStore';
+import { useSceneSettingsStore } from '@/components/scenes/settings/useSceneSettingsStore';
 import { useDesktopPanelSettingsStore, DEFAULT_SETTINGS_TRANSPARENCY, DESKTOP_SETTINGS_TRANSPARENCY_KEY } from '@/stores/useDesktopPanelSettingsStore';
 
 // test/unit/desktop/desktopVisualSettingsCodec.test.ts — verify portable desktop visual settings at the original store boundary.
@@ -29,16 +31,95 @@ function makeOptions() {
 const encode = (format: 'json' | 'code', config: object) => format === 'code' ? compressConfig(config) : JSON.stringify(config);
 
 beforeEach(() => {
+  useSceneSettingsStore.setState({ sceneId: null, sceneOptions: {} });
   storage = makeStorage(); vi.stubGlobal('localStorage', storage); vi.stubGlobal('window', { localStorage: storage });
   useVisualizerSettingsStore.setState(originalVisualizer); useTypographySettingsStore.setState(originalTypography); useThemeSettingsStore.setState(originalTheme);
   useDesktopPanelSettingsStore.setState({ settingsTransparency: DEFAULT_SETTINGS_TRANSPARENCY });
 });
 afterEach(() => {
+  usePlayerChromeSettingsStore.setState({ progressBarChorusMarker: true });
+  useSceneSettingsStore.setState({ sceneId: null, sceneOptions: {} });
   useVisualizerSettingsStore.setState(originalVisualizer); useTypographySettingsStore.setState(originalTypography); useThemeSettingsStore.setState(originalTheme);
   vi.unstubAllGlobals();
 });
 
 describe('desktop appearance codec', () => {
+  it.each(['json', 'code'] as const)('round-trips Miro, Nebbia handwriting and independent decorations through %s', format => {
+    const miro = { snowNight: true, swapTranslation: true, transparent: false, keywordColors: false, themeColorMix: 0.37 };
+    const settings = useVisualizerSettingsStore.getState();
+    settings.handleSetMiroTuning(miro);
+    settings.handleSetNebbiaTuning({ directWrite: true });
+    useThemeSettingsStore.getState().handleToggleAiThemeLyricsIcons(false);
+    const saved = exportDesktopVisualConfig(format, makeOptions(), 'miro');
+    useVisualizerSettingsStore.setState(originalVisualizer);
+    useThemeSettingsStore.setState(originalTheme);
+    expect(importDesktopVisualConfig(saved, makeOptions())).toEqual({ ok: true, mode: 'miro' });
+    expect(useVisualizerSettingsStore.getState().miroTuning).toEqual(miro);
+    expect(useVisualizerSettingsStore.getState().nebbiaTuning.directWrite).toBe(true);
+    expect(useThemeSettingsStore.getState()).toMatchObject({ aiThemeWordColorsEnabled: true, aiThemeLyricsIconsEnabled: false });
+    importDesktopVisualConfig(encode(format, { aiThemeDecorationsEnabled: false, aiThemeLyricsIconsEnabled: true }), makeOptions());
+    expect(useThemeSettingsStore.getState()).toMatchObject({ aiThemeWordColorsEnabled: false, aiThemeLyricsIconsEnabled: true });
+  });
+
+  it.each(['json', 'code'] as const)('restores ASCII, snow, tune and marker controls through %s', format => {
+    const v = useVisualizerSettingsStore.getState();
+    const tune = { character: 'folia', scene: 'snow', keywordColors: false } as const;
+    const snow = { behind: 'snowNight', glass: 'snow', snowGroundMelt: 2, snowGroundLight: 0.8 } as const;
+    const ascii = { effect: 'ascii', asciiScale: 3, asciiMotion: 0.25, asciiInverted: true, asciiOriginalColors: false } as const;
+    const ride = { on: true, strength: 1, parts: { snow: 0, bump: 1.5 } };
+    v.handleSetTuneTuning(tune);
+    v.handleSetNebbiaTuning(snow);
+    v.handleSetNomandBackgroundTuning(ascii);
+    v.handleSetSmartBeat({ mode: 'cached', effects: { 'nebbia.snowRide': ride } });
+    usePlayerChromeSettingsStore.getState().handleToggleProgressBarChorusMarker(false);
+    const saved = exportDesktopVisualConfig(format, makeOptions(), 'tune');
+    useVisualizerSettingsStore.setState(originalVisualizer);
+    usePlayerChromeSettingsStore.setState({ progressBarChorusMarker: true });
+    expect(importDesktopVisualConfig(saved, makeOptions())).toEqual({ ok: true, mode: 'tune' });
+    const restored = useVisualizerSettingsStore.getState();
+    expect(restored.tuneTuning).toEqual(tune);
+    expect(restored.nebbiaTuning).toMatchObject(snow);
+    expect(restored.nomandBackgroundTuning).toMatchObject(ascii);
+    expect(restored.smartBeat.effects['nebbia.snowRide']).toEqual(ride);
+    expect(usePlayerChromeSettingsStore.getState().progressBarChorusMarker).toBe(false);
+    expect(storage.getItem('progress_bar_chorus_marker')).toBe('false');
+    for (const config of [{ lyricsFontStyle: 'sans' }, { progressBarChorusMarker: 'true' }]) {
+      importDesktopVisualConfig(encode(format, config), makeOptions());
+      expect(usePlayerChromeSettingsStore.getState().progressBarChorusMarker).toBe(false);
+    }
+  });
+
+  it.each(['json', 'code'] as const)('restores built-in scene, seat and quality without accepting extensions through %s', format => {
+    useSceneSettingsStore.getState().setSceneId('cinema');
+    useSceneSettingsStore.getState().setSceneOptions('cinema', { quality: 'high', viewpoint: 'R7-12', values: { houseLights: true, curtainsOnPause: false } });
+    const saved = exportDesktopVisualConfig(format, makeOptions(), 'classic');
+    useSceneSettingsStore.setState({ sceneId: null, sceneOptions: {} });
+    expect(importDesktopVisualConfig(saved, makeOptions())).toEqual({ ok: true, mode: 'classic' });
+    expect(useSceneSettingsStore.getState()).toMatchObject({ sceneId: 'cinema', sceneOptions: {
+      cinema: { quality: 'high', viewpoint: 'R7-12', values: { houseLights: true, curtainsOnPause: false } },
+    } });
+    importDesktopVisualConfig(encode(format, { desktopScene: { id: 'mod:remote:scene', options: { 'mod:remote:scene': { quality: 'high' } } } }), makeOptions());
+    expect(useSceneSettingsStore.getState().sceneId).toBe('cinema');
+    expect(useSceneSettingsStore.getState().sceneOptions).not.toHaveProperty('mod:remote:scene');
+    importDesktopVisualConfig(encode(format, { desktopScene: { id: null } }), makeOptions());
+    expect(useSceneSettingsStore.getState().sceneId).toBeNull();
+  });
+
+  it.each(['json', 'code'] as const)('restores mirror layouts, ring translations and subtitle-only rows through %s', format => {
+    const v = useVisualizerSettingsStore.getState();
+    v.handleSetMonetTuning({ mirrorLayout: true, portraitSource: 'none', customDescription: 'Local description', descriptionVisibility: 'always' });
+    v.handleSetPendoloTuning({ mirrorLayout: true, hubView: true, hubViewBack: 1.6, parallaxDepth: 1.4 });
+    v.handleSetCladdaghTuning({ positionX: 12, showTranslation: true, translationScale: 1.5 });
+    useTypographySettingsStore.getState().handleSetSubtitleOverlayLayout('translation+romanization|only');
+    const saved = exportDesktopVisualConfig(format, makeOptions(), 'pendolo');
+    useVisualizerSettingsStore.setState(originalVisualizer);
+    useTypographySettingsStore.setState(originalTypography);
+    expect(importDesktopVisualConfig(saved, makeOptions())).toEqual({ ok: true, mode: 'pendolo' });
+    expect(useVisualizerSettingsStore.getState().monetTuning).toMatchObject({ mirrorLayout: true, portraitSource: 'none', customDescription: 'Local description', descriptionVisibility: 'always' });
+    expect(useVisualizerSettingsStore.getState().pendoloTuning).toMatchObject({ mirrorLayout: true, hubView: true, hubViewBack: 1.6, parallaxDepth: 1.4 });
+    expect(useVisualizerSettingsStore.getState().claddaghTuning).toMatchObject({ positionX: 12, showTranslation: true, translationScale: 1.5 });
+    expect(useTypographySettingsStore.getState().subtitleOverlayLayout).toBe('translation+romanization|only');
+  });
   it.each(['json', 'code'] as const)('keeps new styles, subtitle rows and render quality through %s', format => {
     const store = useVisualizerSettingsStore.getState();
     store.handleSetMachiTuning({ timeOfDay: 'night' });
@@ -172,6 +253,37 @@ describe('desktop appearance codec', () => {
     expect(exported.visualizerTunings.hanabi).toMatchObject({ collage: 0, overlayFrame: false });
     expect(exported.subtitleContentMode).toBe('both');
     expect(exported).not.toHaveProperty('hanabiTuning');
+  });
+
+  it.each(['json', 'code'] as const)('roundtrips Metaphor tuning and beat effects through %s', format => {
+    const options = makeOptions();
+    const tuning = { cutPace: 1.4, flip: true, keywordColors: true, grain: 0.4 };
+    const smartBeat = { mode: 'cached', effects: { 'metaphor.annihilation': { on: false, strength: 1.5 } } };
+    const input = { visualizerMode: 'metaphor', visualizerTunings: { metaphor: tuning }, smartBeat };
+    expect(importDesktopVisualConfig(encode(format, input), options)).toEqual({ ok: true, mode: 'metaphor' });
+    expect(useVisualizerSettingsStore.getState().metaphorTuning).toMatchObject(tuning);
+    expect(useVisualizerSettingsStore.getState().smartBeat).toMatchObject(smartBeat);
+    const exported = exportDesktopVisualConfig(format, options, 'metaphor');
+    const decoded = decompressConfig(exported);
+    expect(decoded.visualizerTunings.metaphor).toMatchObject(tuning);
+    expect(decoded.smartBeat).toMatchObject(smartBeat);
+    expect(decoded).not.toHaveProperty('metaphorTuning');
+    useVisualizerSettingsStore.getState().handleResetMetaphorTuning();
+    expect(importDesktopVisualConfig(exported, options)).toEqual({ ok: true, mode: 'metaphor' });
+    expect(useVisualizerSettingsStore.getState().metaphorTuning).toMatchObject(tuning);
+    expect(useVisualizerSettingsStore.getState().smartBeat).toMatchObject(smartBeat);
+    expect(storage.getItem('folia.desktop.mode.v1')).toBe('metaphor');
+  });
+
+  it.each(['query', 'fragment', 'fragment-first', 'query-fallback'])('reads pasted appearance links using %s without opening them', location => {
+    const code = compressConfig({ visualizerMode: 'metaphor', visualizerTunings: { metaphor: { flip: true } } });
+    const url = new URL('https://example.invalid/');
+    if (location === 'query' || location === 'query-fallback') url.searchParams.set('cfg', code);
+    if (location === 'fragment' || location === 'fragment-first') url.hash = new URLSearchParams({ cfg: code }).toString();
+    if (location === 'fragment-first') url.searchParams.set('cfg', compressConfig({ visualizerMode: 'classic' }));
+    if (location === 'query-fallback') url.hash = 'home';
+    expect(importDesktopVisualConfig(url.href, makeOptions())).toEqual({ ok: true, mode: 'metaphor' });
+    expect(useVisualizerSettingsStore.getState().metaphorTuning.flip).toBe(true);
   });
 
   it('ignores unrelated host fields, validates numeric settings and delegates tuning clamping to the original setters', () => {

@@ -3,7 +3,7 @@
     <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion><UseWindowsForms>true</UseWindowsForms>
     <EnableWindowsTargeting>true</EnableWindowsTargeting><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
-    <AssemblyName>FoliaLyrics</AssemblyName><Product>folia-Lyrics</Product><Version>0.5.5.1</Version>
+    <AssemblyName>FoliaLyrics</AssemblyName><Product>folia-Lyrics</Product><Version>0.5.10</Version>
     <ApplicationIcon>icon.ico</ApplicationIcon><PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract><SelfContained>true</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier><DebugType>none</DebugType><EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
@@ -17,6 +17,11 @@
   <Target Name="RemoveUnusedWpfWebView" BeforeTargets="ResolveAssemblyReferences"><ItemGroup>
     <Reference Remove="@(Reference)" Condition="$([System.String]::Copy('%(Reference.Identity)').EndsWith('Microsoft.Web.WebView2.Wpf.dll'))"/>
   </ItemGroup></Target>
+  <!-- Check resolved packs, including explicit overrides. A self-contained EXE cannot use a system runtime patch. -->
+  <Target Name="CheckDesktopRuntimePatch" AfterTargets="ResolveFrameworkReferences" Condition="'$(SelfContained)' == 'true'">
+    <Error Condition="('%(ResolvedRuntimePack.Identity)' == 'Microsoft.NETCore.App.Runtime.win-x64' Or '%(ResolvedRuntimePack.Identity)' == 'Microsoft.WindowsDesktop.App.Runtime.win-x64') And $([MSBuild]::VersionLessThan('%(ResolvedRuntimePack.NuGetPackageVersion)', '10.0.16'))"
+           Text="桌面版至少需要 .NET 10.0.16，请升级构建 SDK 后还原依赖。"/>
+  </Target>
   <Target Name="HashDesktopAssets" BeforeTargets="PrepareForBuild">
     <GetFileHash Files="$(MSBuildProjectDirectory)/web-assets.zip" Algorithm="SHA256">
       <Output TaskParameter="Items" ItemName="DesktopAssetHash"/>

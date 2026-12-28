@@ -70,7 +70,8 @@ try {
   }
   const {page,context}=await fixture(currentUrl);
   assert.equal(await page.evaluate(()=>localStorage.getItem('visualizer_frame_rate')),'60');
-  await openVisualSettings(page,'common');
+  const globalSettings = await openVisualSettings(page,'global');
+  await desktopSelect(globalSettings, '动画帧率上限').waitFor();
   for(const value of ['60','90','120','off','60']) {
     await selectDesktopOption(page,'动画帧率上限',{value});
     const sample=await budget(page,800),limit=value==='off'?sample.physicalFps:Number(value);
@@ -90,7 +91,11 @@ try {
   for(const mode of ['lumiere','sonnet','tempera']) {
     const {page:resizePage,context:resizeContext}=await fixture(currentUrl,{mode,controlledClock:true});
     await resizePage.locator('.desktop-stage canvas').waitFor({timeout:60000});await resizePage.waitForTimeout(1000);
-    await resizePage.clock.pauseAt(await resizePage.evaluate(()=>Date.now()+100));
+    // A software-rendered frame can block the clock command for longer than 100 ms. Jump
+    // ahead in virtual time before attaching the probe, then measure only the controlled drag.
+    const frozenAt = await resizePage.evaluate(() => Date.now() + 10_000);
+    await resizePage.clock.pauseAt(frozenAt);
+    assert.equal(await resizePage.evaluate(() => Date.now()), frozenAt, mode + ' clock paused before measuring');
     await resizePage.evaluate(()=>{
       const canvas=document.querySelector('.desktop-stage canvas');window.__canvasProbe=canvas;window.__canvasResizes=[];
       window.__canvasObserver=new MutationObserver(records=>{for(const record of records)if(record.attributeName==='width')window.__canvasResizes.push({width:canvas.width,height:canvas.height,at:performance.now()});});

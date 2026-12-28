@@ -90,6 +90,31 @@ describe('desktop notice deadlines', () => {
   });
 });
 
+describe('host settings navigation', () => {
+  it('keeps only the latest destination and treats a plain restore as cancellation', () => {
+    const { state, emit, cleanup } = connect();
+    emit('openSettings', '', { id: 'background-settings' });
+    const first = state.settingsRequest.current!;
+    expect(first.target).toEqual({ id: 'background-settings' });
+    emit('openSettings', '', { id: 'audio' });
+    expect(state.settingsRequest.current).toEqual({ sequence: first.sequence + 1, target: { id: 'audio' } });
+    emit('restore', '');
+    expect(state.settingsRequest.current).toBeNull();
+    cleanup();
+  });
+
+  it('assigns a fresh sequence when the same destination is requested after cancellation', () => {
+    const { state, emit, cleanup } = connect();
+    const target = { id: 'visual-settings' } as const;
+    emit('openSettings', '', target);
+    const first = state.settingsRequest.current!;
+    state.settingsRequest.current = null;
+    emit('openSettings', '', target);
+    expect(state.settingsRequest.current).toEqual({ sequence: first.sequence + 1, target });
+    cleanup();
+  });
+});
+
 describe('desktop launch notice lines', () => {
   it('uses a semantic break before the playback instruction', () => {
     expect(getDesktopNoticeLines('已请求打开 foobar2000 应用程序，请在播放器中播放歌曲。'))

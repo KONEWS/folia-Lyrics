@@ -11,6 +11,7 @@ const MAIN_ITEMS: MainItem[] = [
   ['offset-earlier', '歌词提前 0.2 秒', '歌词偏移', '提前', 'offset', '快'],
   ['offset-reset', '重置歌词偏移', '时间无偏移', 'offset reset'],
   ['translation', '显示译文', '翻译', 'translation'],
+  ['fia-current', zhCN.fia.current, zhCN.fia.title, 'FIA', '逐词校时', '时间轴', '单句循环', 'lyrics editor'],
   ['segmentation', '本曲分词', '词组', '分词内容', '保存分词', '恢复自动分词', '复制当前分词', 'segmentation'],
   ['manual-clock', '手动歌词时钟', '播放器没有提供进度', 'manual clock'],
   ['manual-start', '开始计时', '暂停计时', '手动歌词时钟', 'manual clock'],
@@ -55,6 +56,7 @@ const MAIN_ITEMS: MainItem[] = [
   ['local', '本地歌词库', '本地文件', '本地歌词', 'local lyrics'],
   ['local-folders', '添加音乐目录', '音乐文件夹', '本地目录', 'add folder'],
   ['local-import', '导入歌词', '导入本地文件', 'LRC', 'TTML', 'YRC', 'QRC', 'FIA', 'import lyrics'],
+  ['fia-external', zhCN.fia.external, zhCN.fia.title, 'FIA', '独立文件', '另存为', 'lyrics editor'],
   ['local-rescan', '重新扫描', '本地歌词库', '重新索引', 'rescan library'],
   ['diagnostics', zhCN.desktopLyrics.diagnostics.copy, '诊断', '排查问题', '复制状态', 'diagnostics', 'zhenduan'],
   ['open-logs', zhCN.desktopLyrics.diagnostics.openLogs, '日志', '错误记录', 'log folder', 'rizhi'],
@@ -62,17 +64,17 @@ const MAIN_ITEMS: MainItem[] = [
 
 const MAIN_GROUPS: readonly (readonly [string, string])[] = [
   ['播放页面', 'transparency click-through'],
-  ['歌词同步', 'sync offset-later offset-earlier offset-reset translation segmentation manual-clock manual-start manual-position'],
+  ['歌词同步', 'sync offset-later offset-earlier offset-reset translation fia-current segmentation manual-clock manual-start manual-position'],
   ['播放器', 'player music-apps music-app-discovery music-app-scan music-app-add-button music-app-add music-app-replace music-app-launch music-app-remove music-app-block music-app-unblock player-source'],
   ['歌词样式', 'visual-settings'],
   ['主题与沉浸', 'immersion cover-theme settings-transparency auto-immersive immersive-delay bottom-controls'],
   ['窗口与声音', 'window-sound immersive-progress topmost close-taskbar audio'],
   ['在线歌词', 'online online-enabled online-sources source-qq source-kugou source-netease source-lrclib online-title online-artist online-search online-reset online-cancel online-results'],
-  ['本地歌词库', 'local local-folders local-import local-rescan'],
+  ['本地歌词库', 'local local-folders local-import fia-external local-rescan'],
   [zhCN.desktopLyrics.diagnostics.title, 'diagnostics open-logs'],
 ];
 const MAIN_FALLBACKS: Record<string, string> = {
-  'offset-later': '歌词同步', 'offset-earlier': '歌词同步', 'offset-reset': '歌词同步', segmentation: '歌词同步',
+  'offset-later': '歌词同步', 'offset-earlier': '歌词同步', 'offset-reset': '歌词同步', segmentation: '歌词同步', 'fia-current': '歌词同步',
   'manual-start': '手动歌词时钟', 'manual-position': '手动歌词时钟',
   'music-app-replace': '音乐软件快捷启动', 'music-app-launch': '音乐软件快捷启动', 'music-app-remove': '音乐软件快捷启动',
   'music-app-block': '音乐软件快捷启动', 'music-app-unblock': '音乐软件快捷启动',
@@ -89,7 +91,7 @@ export function buildDesktopMainSearchEntries(): DesktopSettingsSearchEntry[] {
 export const DESKTOP_COMMON_SEARCH_KEYS = [
   'desktopVisual.settingsTransparency', 'desktopVisual.frameRate', 'ui.animationIntensity', 'options.fontFamily', 'desktopVisual.customFontFamily',
   'options.chooseSystemFont', 'options.fontFallbackFamilies', 'options.fontWeightAuto', 'options.fontWeight', 'options.fontSize',
-  'options.visualizerOpacity', 'desktopVisual.staticMode', 'desktopVisual.segmentation',
+  'options.visualizerOpacity', 'desktopVisual.staticMode', 'options.aiThemeWordColors', 'options.aiThemeLyricsIcons', 'desktopVisual.segmentation',
   'desktopVisual.configTitle', 'desktopVisual.copyCode', 'options.copyJson', 'desktopVisual.exportJson',
   'desktopVisual.chooseConfig', 'desktopVisual.configInput', 'desktopVisual.applyConfig',
 ] as const;

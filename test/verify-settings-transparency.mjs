@@ -53,8 +53,8 @@ export async function verifySettingsTransparency(page, song, output) {
   checks.push('theme settings contain opacity with 85% default; increasing the slider makes settings more opaque, dragging preserves renderer references and saves on release, and outside click still closes');
   checks.push('title source menu uses the same saved 30% glass opacity as settings');
 
-  const common = await openVisualSettings(page, 'common');
-  assert.equal(await common.getByRole('slider', { name: '设置透明度', exact: true }).inputValue(), '30');
+  const global = await openVisualSettings(page, 'global');
+  assert.equal(await global.getByRole('slider', { name: '设置透明度', exact: true }).inputValue(), '30');
   await material(visualDialog(page), .3, 'visual-settings');
   const config = visualSurface(page).locator('[data-visual-config]'); await config.locator('summary').click();
   const text = config.getByRole('textbox', { name: '视觉配置内容', exact: true });
@@ -74,7 +74,7 @@ export async function verifySettingsTransparency(page, song, output) {
 
   await selectDesktopOption(page, '歌词样式', { value: 'tempera' });
   const animation = await openVisualSettings(page, 'visualizer');
-  await animation.locator('[data-visualizer-settings="tempera"]').getByRole('button', { name: '添加图片', exact: true }).click();
+  await animation.locator('[data-visualizer-settings="tempera"]').getByRole('button', { name: '添加图片', exact: true }).locator('..').click();
   const images = page.getByRole('dialog', { name: '画布图片', exact: true }); await images.waitFor();
   await material(images, .3, 'body-portal-assets'); await page.screenshot({ path: `${output}/settings-transparency-assets.png` });
   await emitVisual(page, 'appearance', { acrylic: false, solid: true, highContrast: false });
@@ -90,12 +90,18 @@ export async function verifySettingsTransparency(page, song, output) {
   await reloadVisualSong(page, song, packet); await trigger.click(); await main.waitFor();
   assert.equal(await main.getByRole('slider', { name: '设置透明度', exact: true }).inputValue(), '30'); await material(main, .3, 'reload-persistence');
   await trigger.click(); await main.waitFor({ state: 'detached' });
-  const reloadedCommon = await openVisualSettings(page, 'common'); await reloadedCommon.getByRole('button', { name: '默认', exact: true }).click();
+  await openVisualSettings(page, 'common');
+  await visualDialog(page).getByRole('button', { name: '默认', exact: true }).click();
+  assert.equal(await saved(), '70', 'the font tab reset does not change the global panel material');
+  const reloaded = await openVisualSettings(page, 'global');
+  const opacity = reloaded.getByRole('slider', { name: '设置透明度', exact: true });
+  await opacity.press('End');
+  for (let step = 0; step < 15; step++) await opacity.press('ArrowLeft');
   assert.equal(await saved(), '15'); await material(visualDialog(page), .85, 'reset-default');
   await closeVisualSettings(page);
   await followTitle.click(); await followMenu.waitFor(); await material(followMenu, .85, 'follow-source-menu-reset');
   await followTitle.click(); await followMenu.waitFor({ state: 'detached' });
-  checks.push('reload keeps the choice, while the existing common-settings reset restores the more opaque 15% default');
+  checks.push('reload and the font reset keep the choice, and restoring 85% opacity in Global also updates the follow menu');
   await writeFile(`${output}/settings-transparency-results.json`, JSON.stringify({ checks, samples }, null, 2));
   return { checks, samples };
 }

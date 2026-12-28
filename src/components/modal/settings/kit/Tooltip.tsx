@@ -29,12 +29,18 @@ export const Tooltip: React.FC<TooltipProps> = ({ text, className, children }) =
     const labelRef = useRef<HTMLSpanElement>(null);
     const timerRef = useRef<number | undefined>(undefined);
     const [shown, setShown] = useState(false);
+    const [waiting, setWaiting] = useState(false);
     // Where the label goes: known once the label is in the page and has its size.
     const [place, setPlace] = useState<PopoverPlace | null>(null);
 
-    const show = () => setShown(true);
+    const show = () => {
+        window.clearTimeout(timerRef.current);
+        setWaiting(false);
+        setShown(true);
+    };
     const hide = useCallback(() => {
         window.clearTimeout(timerRef.current);
+        setWaiting(false);
         setShown(false);
     }, []);
     useEffect(() => () => window.clearTimeout(timerRef.current), []);
@@ -56,21 +62,16 @@ export const Tooltip: React.FC<TooltipProps> = ({ text, className, children }) =
             )
             : null);
     }, [shown, text]);
-    // The part scrolling away under the label, or Escape, takes the label down.
+    // Scrolling or pressing a key also cancels a pending label, even before it has appeared.
     useEffect(() => {
-        if (!shown) {
-            return;
-        }
-        const hideOnEscape = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') hide();
-        };
+        if (!shown && !waiting) return;
         window.addEventListener('scroll', hide, true);
-        window.addEventListener('keydown', hideOnEscape, true);
+        window.addEventListener('keydown', hide, true);
         return () => {
             window.removeEventListener('scroll', hide, true);
-            window.removeEventListener('keydown', hideOnEscape, true);
+            window.removeEventListener('keydown', hide, true);
         };
-    }, [shown, hide]);
+    }, [shown, waiting, hide]);
 
     if (!text) {
         return <span className={className}>{children}</span>;
@@ -81,6 +82,8 @@ export const Tooltip: React.FC<TooltipProps> = ({ text, className, children }) =
             ref={anchorRef}
             className={className}
             onMouseEnter={() => {
+                window.clearTimeout(timerRef.current);
+                setWaiting(true);
                 timerRef.current = window.setTimeout(show, KIT_MOTION.tooltipDelay * 1000);
             }}
             onMouseLeave={hide}
