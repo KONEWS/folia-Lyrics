@@ -2,7 +2,7 @@
 
 让你喜欢的播放器，配上一个好看的桌面歌词窗口。
 
-folia-Lyrics 基于 [Folia](https://github.com/chthollyphile/folia-major) 的歌词渲染器，0.5.9 包含 19 种动态歌词样式，包括米偌 Miro、调谐 Tune、花火 Hanabi、町景 Machi、雾笺 Nebbia 和隐喻 Metaphor，另有静止样式。你照常用椒盐音乐、网易云音乐、QQ 音乐、foobar2000 或浏览器听歌，它通过 Windows 媒体会话读取歌曲和播放进度，把歌词放在独立窗口里。
+folia-Lyrics 基于 [Folia](https://github.com/chthollyphile/folia-major) 的歌词渲染器，0.5.10 包含 19 种动态歌词样式，包括米偌 Miro、调谐 Tune、花火 Hanabi、町景 Machi、雾笺 Nebbia 和隐喻 Metaphor，另有静止样式。你照常用椒盐音乐、网易云音乐、QQ 音乐、foobar2000 或浏览器听歌，它通过 Windows 媒体会话读取歌曲和播放进度，把歌词放在独立窗口里。
 
 **它本身不播放音乐。** 暂停、继续和切歌会交给当前绑定的播放器执行；播放器能否被识别、进度是否准确，取决于它向 Windows 提供的媒体会话信息。
 
@@ -27,9 +27,11 @@ folia-Lyrics 基于 [Folia](https://github.com/chthollyphile/folia-major) 的歌
 
 面向 Windows 11 x64。原生亚克力效果需要 Windows 11 22H2（22621）或更新版本，并开启系统透明效果；不满足条件时，界面会使用回退效果。
 
-当前版本是 [0.5.9](https://github.com/KONEWS/folia-Lyrics/releases/tag/desktop-v0.5.9)，独立程序为 `FoliaLyrics-0.5.9-win-x64.exe`。更新时先从托盘退出旧版。运行程序后，再打开播放器播放一首歌。也可以先确认添加发现的音乐软件，再点击首页图标启动播放器。运行界面需要 Microsoft Edge WebView2 Runtime，程序自带 .NET 运行时。
+当前版本是 [0.5.10](https://github.com/KONEWS/folia-Lyrics/releases/tag/desktop-v0.5.10)，独立程序为 `FoliaLyrics-0.5.10-win-x64.exe`。更新时先从托盘退出旧版。运行程序后，再打开播放器播放一首歌。也可以先确认添加发现的音乐软件，再点击首页图标启动播放器。运行界面需要 Microsoft Edge WebView2 Runtime，程序自带 .NET 运行时。
 
-直接下载：[Windows x64 EXE](https://github.com/KONEWS/folia-Lyrics/releases/download/desktop-v0.5.9/FoliaLyrics-0.5.9-win-x64.exe) · [SHA-256 校验文件](https://github.com/KONEWS/folia-Lyrics/releases/download/desktop-v0.5.9/SHA256SUMS.txt)。
+直接下载：[Windows x64 EXE](https://github.com/KONEWS/folia-Lyrics/releases/download/desktop-v0.5.10/FoliaLyrics-0.5.10-win-x64.exe) · [SHA-256 校验文件](https://github.com/KONEWS/folia-Lyrics/releases/download/desktop-v0.5.10/SHA256SUMS.txt)。
+
+0.5.10 修复了外观配置和凝彩画布图片的备份与恢复。现在可以用 Windows 保存对话框选择文件位置。换电脑时请保留外观配置和图片 ZIP，详见[备份与恢复](#备份与恢复)。
 
 0.5.9 新增「米偌」和 FIA 歌词编辑器。雾笺支持直接手写，莫奈切歌时换封面更平稳。详见[上游同步记录](docs/UPSTREAM-SYNC.md)。
 
@@ -56,6 +58,14 @@ folia-Lyrics 基于 [Folia](https://github.com/chthollyphile/folia-major) 的歌
 
 输入框、设置面板和下拉菜单保留各自的键盘与滚动操作。开启鼠标穿透后，也可以双击托盘图标恢复交互。设置里可以选择让关闭按钮将程序最小化到任务栏；托盘“退出”和 Alt+F4 仍会退出程序。
 
+## 备份与恢复
+
+1. 在「歌词样式 → 全局 → 导入与导出视觉配置」选择「导出 JSON」，也可以复制配置短码。
+2. 如果使用凝彩画布图片，再到「歌词动画 → 凝彩 → 画布图片」选择「导出备份」，把 ZIP 和外观配置一起保存。
+3. 在新环境读取 JSON 或粘贴短码，点击「应用配置」。在画布图片窗口导入 ZIP，核对后点击「保存」。两项可以交换顺序。
+
+这两份备份只覆盖外观设置和凝彩画布图片。请另行保留歌词库、歌曲偏移、字体文件、本地视频和分析记录。
+
 ## 使用米偌和 FIA 歌词编辑器
 
 - 顶栏的「歌词样式」新增「米偌」。可在纸面和雪夜之间切换，也可以把译文放到主行手写。雾笺新增「直接手写」。
@@ -68,7 +78,7 @@ folia-Lyrics 基于 [Folia](https://github.com/chthollyphile/folia-major) 的歌
 
 2026-10-25 预览版补齐了随机歌词样式与候选池、快捷参数、带示例歌词的样式预览、本机字体选择、视频背景和智能动感。视频保持静音并跟随播放进度；透明窗口中暂不显示视频。智能动感需要先选择与当前播放版本相同的完整音频，使用随构建附带的上游模型进行本地 WebGPU 分析；分析结果保存在本机，可在“只用已分析”模式复用。首次构建会下载并校验两份音频模型，共约 133 MB。程序运行时从包内读取。
 
-准备 Node.js 24+ 和 .NET SDK 10，然后在完整源码目录运行：
+准备 Node.js 24+ 和 .NET SDK 10。自包含构建要求 .NET 与 Windows Desktop 运行时包均为 10.0.16 或更新的补丁版本。已验证 SDK 10.0.405。然后在完整源码目录运行以下命令。
 
 ```bat
 build-windows.cmd
@@ -77,7 +87,7 @@ build-windows.cmd
 脚本会按锁文件安装依赖、检查桌面版本和 TypeScript、运行桌面单测、构建界面并发布 Windows 宿主。完成后，程序位于：
 
 ```text
-release/0.5.9/win-x64/FoliaLyrics.exe
+release/0.5.10/win-x64/FoliaLyrics.exe
 ```
 
 输出目录中的版本来自 `native/FoliaLyrics.csproj`，每个版本独立保存；发布目录包含使用说明、许可证和 `SHA256SUMS.txt`。
@@ -122,6 +132,6 @@ dotnet run --project test/transport-smoke/TransportSmoke.csproj
 
 这是从 [chthollyphile/folia-major](https://github.com/chthollyphile/folia-major) 派生的独立项目。感谢上游提供歌词渲染器和视觉效果；这个分支主要加入 Windows 桌面宿主、外部播放器连接、在线歌词匹配，以及围绕桌面使用的界面和操作。
 
-桌面宿主版本为 **0.5.9**。当前源码选择性同步至 [Folia 0.8.6 之后的主线提交](https://github.com/chthollyphile/folia-major/commit/dee99ca420944f16d0f54c6a318ccfe04f7654ce)。桌面版与上游独立编号、独立发布。
+桌面宿主版本为 **0.5.10**。当前源码选择性同步至 [Folia 0.8.6 之后的主线提交](https://github.com/chthollyphile/folia-major/commit/dee99ca420944f16d0f54c6a318ccfe04f7654ce)。桌面版与上游独立编号、独立发布。
 
 项目继续使用 [AGPL-3.0](LICENSE) 许可证。第三方许可证见 [licenses/](licenses/)，在线资源来源见 [ONLINE-SOURCES.md](ONLINE-SOURCES.md)。使用在线歌词、封面和音乐资源时，请遵守对应服务条款与版权要求。

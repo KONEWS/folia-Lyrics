@@ -1,16 +1,22 @@
-# folia-Lyrics 0.5.9
+# folia-Lyrics 0.5.10
 
 Windows 歌词显示器，自身不播放音频。使用 Windows GSMTC 获取其他播放器公开的歌曲和进度，使用 WASAPI 默认输出设备的混合声音驱动原版歌词动效。
 
-[下载 Windows x64 单文件 EXE](https://github.com/KONEWS/folia-Lyrics/releases/download/desktop-v0.5.9/FoliaLyrics-0.5.9-win-x64.exe) · [SHA-256 校验文件](https://github.com/KONEWS/folia-Lyrics/releases/download/desktop-v0.5.9/SHA256SUMS.txt) · [0.5.9 发布页](https://github.com/KONEWS/folia-Lyrics/releases/tag/desktop-v0.5.9)
+[下载 Windows x64 单文件 EXE](https://github.com/KONEWS/folia-Lyrics/releases/download/desktop-v0.5.10/FoliaLyrics-0.5.10-win-x64.exe) · [SHA-256 校验文件](https://github.com/KONEWS/folia-Lyrics/releases/download/desktop-v0.5.10/SHA256SUMS.txt) · [0.5.10 发布页](https://github.com/KONEWS/folia-Lyrics/releases/tag/desktop-v0.5.10)
 
-请先从托盘退出旧版，再运行 `FoliaLyrics-0.5.9-win-x64.exe`。程序自带 .NET 运行时和两份本地音频分析模型，界面需要 Microsoft Edge WebView2 Runtime。
+请先从托盘退出旧版，再运行 `FoliaLyrics-0.5.10-win-x64.exe`。程序自带 .NET 运行时和两份本地音频分析模型，界面需要 Microsoft Edge WebView2 Runtime。
 
-## 外观备份与恢复（当前源码，尚未发布）
+## 0.5.10 更新
 
-1. 在「歌词样式 → 全局」导出 JSON。使用凝彩画布图片时，再到「歌词动画 → 凝彩 → 画布图片」导出 ZIP。两份文件都要保留。取消系统保存对话框不会生成新备份。
-2. 在新环境读取 JSON 并点击「应用配置」。在画布图片窗口导入 ZIP，检查图片后点击「保存」。两份文件可按任意顺序恢复。替换已有图片池前建议先另存一份原图备份。
+外观 JSON 和凝彩画布图片 ZIP 现在使用 Windows 保存对话框。取消或写入失败时保留原文件。导入旧配置不会覆盖当前画布图片的关联，也会保留本机上传的字体。程序内置的 .NET 和 Windows Desktop 运行时已升级到 10.0.16。
+
+### 外观备份与恢复
+
+1. 在「歌词样式 → 全局 → 导入与导出视觉配置」导出 JSON 或复制配置短码。使用凝彩画布图片时，再到「歌词动画 → 凝彩 → 画布图片」导出 ZIP。请同时保留外观配置和图片 ZIP。取消系统保存对话框不会生成新备份。
+2. 在新环境读取 JSON 或粘贴短码，再点击「应用配置」。在画布图片窗口导入 ZIP，检查图片后点击「保存」。两项可以按任意顺序恢复。替换已有图片池前建议先另存一份原图备份。
 3. 完全退出程序再启动，核对样式、图片数量和位置。导入失败时保留原文件，检查剩余空间及压缩包是否完整后重试。配置不包含字体文件、歌词库、歌曲偏移、本地视频或分析记录。
+
+图片池最多容纳 16 张。追加后超出上限时整批不导入。导入后请先点「保存」再退出程序，以免未保存的暂存图片继续占用本地空间。
 
 ## 0.5.9 更新
 
@@ -434,7 +440,7 @@ npm run typecheck:desktop
 npm run build:desktop
 npm run test:desktop
 node tools/package-web.mjs
-dotnet publish native/FoliaLyrics.csproj -c Release -r win-x64 --self-contained true -o release/0.5.9/win-x64
+dotnet publish native/FoliaLyrics.csproj -c Release -r win-x64 --self-contained true -o release/0.5.10/win-x64
 ```
 
 `build-windows.cmd` 从 `native/FoliaLyrics.csproj` 读取版本，输出到 `release/<版本>/win-x64/`。每次更新递增原生版本号后重新构建，即可得到独立的版本文件夹；手动执行上述发布命令时，也应将输出路径中的版本同步更新。
